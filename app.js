@@ -11,7 +11,6 @@ const colsInput = $('#cols');
 const scanUi = $('#scan-ui');
 const video = $('#cam');
 const guide = $('#guide');
-const scanHint = $('#scan-hint');
 const viewer = $('#viewer');
 const canvas = $('#view-canvas');
 const ctx = canvas.getContext('2d');
@@ -343,8 +342,10 @@ function setMode(mode) {
 
 async function enterScan() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    scanHint.textContent = 'Camera not available here \u2014 use Browse mode.';
     setMode('browse');
+    alert(window.isSecureContext
+      ? 'Camera not available in this browser. Browse mode still works.'
+      : 'The camera only works over a secure https:// link. Browse mode still works here.');
     return;
   }
   try {
@@ -353,8 +354,10 @@ async function enterScan() {
       audio: false,
     });
   } catch (err) {
-    scanHint.textContent = 'Camera permission denied \u2014 use Browse mode.';
     setMode('browse');
+    alert(err.name === 'NotAllowedError'
+      ? 'Camera permission denied. Allow the camera for this site, or use Browse mode.'
+      : 'Could not start the camera. Browse mode still works.');
     return;
   }
   video.srcObject = stream;
@@ -394,6 +397,7 @@ scanUi.addEventListener('click', (e) => {
 $('#btn-browse').addEventListener('click', () => setMode('browse'));
 $('#btn-scan').addEventListener('click', () => setMode('scan'));
 $('#btn-panel').addEventListener('click', () => setMode(panel.hidden ? 'panel' : 'browse'));
+$('#scan-close').addEventListener('click', (e) => { e.stopPropagation(); setMode('browse'); });
 
 datasetSel.addEventListener('change', () => useDataset(datasetSel.value));
 

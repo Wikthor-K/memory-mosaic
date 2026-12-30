@@ -1,5 +1,8 @@
 * { box-sizing: border-box; }
 
+/* keep `hidden` working on elements that also set display (e.g. #panel) */
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   background: #111111;
@@ -13,7 +16,7 @@ header {
   position: sticky;
   top: 0;
   z-index: 10;
-  padding: 14px 16px 10px;
+  padding: max(14px, env(safe-area-inset-top)) 16px 10px;
   background: rgba(17, 17, 17, 0.92);
   backdrop-filter: blur(8px);
   text-align: center;
@@ -177,7 +180,7 @@ nav { display: flex; gap: 8px; justify-content: center; }
 #v-date { font-size: 13px; letter-spacing: 0.08em; color: #ffd9a0; }
 #v-caption { font-size: 15px; }
 
-#v-close {
+#v-close, #scan-close {
   position: absolute;
   top: max(14px, env(safe-area-inset-top));
   right: 14px;
