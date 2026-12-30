@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111">
+  <title>Memory Mosaic</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Memory Mosaic</h1>
+    <p class="sub">loading&hellip;</p>
+    <nav>
+      <button id="btn-browse" class="mode active" type="button">Browse</button>
+      <button id="btn-scan" class="mode" type="button">Scan</button>
+      <button id="btn-panel" class="mode" type="button">New</button>
+    </nav>
+  </header>
+
+  <section id="panel" hidden>
+    <div class="row">
+      <label>Photos
+        <select id="dataset">
+          <option value="demo">Demo set (20 placeholders)</option>
+          <option value="mine">My photos</option>
+        </select>
+      </label>
+      <label class="btn">Upload photos<input type="file" id="files" accept="image/*" multiple hidden></label>
+    </div>
+    <div class="row radios">
+      <span class="row-label">Colour</span>
+      <label><input type="radio" name="color" value="kmeans"> dominant</label>
+      <label><input type="radio" name="color" value="saturated"> vivid</label>
+      <label><input type="radio" name="color" value="average"> average</label>
+    </div>
+    <div class="row radios">
+      <span class="row-label">Layout</span>
+      <label><input type="radio" name="arr" value="chrono"> chronological</label>
+      <label><input type="radio" name="arr" value="colorflow"> colour flow</label>
+      <label class="cols">cols <input type="number" id="cols" min="0" max="30" value="0" title="0 = automatic"></label>
+    </div>
+    <div class="row">
+      <button id="export" class="btn" type="button">Export dataset</button>
+      <label class="btn">Import dataset<input type="file" id="import" accept="application/json,.json" hidden></label>
+    </div>
+    <p class="hint">Everything is generated locally in your browser — photos are never uploaded anywhere.</p>
+  </section>
+
+  <main id="mosaic" aria-label="Mosaic"></main>
+
+  <div id="scan-ui" hidden>
+    <video id="cam" playsinline autoplay muted></video>
+    <div id="guide"><div id="scanline"></div></div>
+    <p id="scan-hint">Align the artwork inside the frame, then tap a tile</p>
+  </div>
+
+  <div id="viewer" hidden>
+    <canvas id="view-canvas"></canvas>
+    <div id="viewer-info"><strong id="v-date"></strong><span id="v-caption"></span></div>
+    <button id="v-close" type="button" aria-label="Close">&times;</button>
+  </div>
+
+  <script src="pipeline.js"></script>
+  <script src="demo.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
