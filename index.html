@@ -3,70 +3,103 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111111">
+  <meta name="theme-color" content="#101012">
+  <meta name="color-scheme" content="dark">
   <title>Memory Mosaic</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css">
+  <!-- Raise ?v= everywhere in this file with every release, or phones keep old files for a while. -->
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
-  <header>
-    <h1>Memory Mosaic</h1>
-    <p class="sub">loading&hellip;</p>
-    <nav>
-      <button id="btn-browse" class="mode active" type="button">Browse</button>
-      <button id="btn-scan" class="mode" type="button">Scan</button>
-      <button id="btn-panel" class="mode" type="button">New</button>
-    </nav>
-  </header>
+  <div id="home">
+    <header>
+      <h1>Memory Mosaic</h1>
+      <p id="status" role="status"></p>
+      <button id="edit" type="button">Edit</button>
+    </header>
 
-  <section id="panel" hidden>
-    <div class="row">
-      <label>Photos
-        <select id="dataset">
-          <option value="demo">Demo set (20 placeholders)</option>
-          <option value="mine">My photos</option>
+    <main id="wall"><div id="mosaic" role="group" aria-label="Mosaic"></div></main>
+
+    <footer>
+      <label id="add" class="big">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Add photos
+        <input id="files" type="file" accept="image/*" multiple>
+      </label>
+      <button id="scan-open" class="big primary" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3M9.5 9.5h5v5h-5z"/></svg>
+        Scan
+      </button>
+    </footer>
+  </div>
+
+  <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="panel">
+      <div class="top">
+        <div><h2 id="sheet-title">Your photos</h2><p id="count"></p></div>
+        <button id="sheet-close" class="round" type="button" aria-label="Close">&times;</button>
+      </div>
+      <ul id="thumbs"></ul>
+
+      <fieldset>
+        <legend>Tile colour</legend>
+        <div>
+          <label><input type="radio" name="color" value="kmeans"><span>Main colour</span></label>
+          <label><input type="radio" name="color" value="saturated"><span>Most vivid</span></label>
+          <label><input type="radio" name="color" value="average"><span>Average</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Order of the tiles</legend>
+        <div>
+          <label><input type="radio" name="arrangement" value="chrono"><span>By date</span></label>
+          <label><input type="radio" name="arrangement" value="colorflow"><span>By colour</span></label>
+        </div>
+      </fieldset>
+      <label class="line">Tiles per row
+        <select id="cols">
+          <option value="0">Automatic</option>
+          <option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option>
         </select>
       </label>
-      <label class="btn">Upload photos<input type="file" id="files" accept="image/*" multiple hidden></label>
+
+      <div class="actions">
+        <button id="save-picture" type="button">Save the mosaic as a picture</button>
+        <button id="export" type="button">Copy the photos to a file</button>
+        <label>Open a file from another device<input id="import" type="file" accept="application/json,.json"></label>
+        <button id="clear" class="danger" type="button">Remove all photos</button>
+      </div>
+      <p class="small">Your photos stay on this device. Nothing is uploaded.</p>
     </div>
-    <div class="row radios">
-      <span class="row-label">Colour</span>
-      <label><input type="radio" name="color" value="kmeans"> dominant</label>
-      <label><input type="radio" name="color" value="saturated"> vivid</label>
-      <label><input type="radio" name="color" value="average"> average</label>
-    </div>
-    <div class="row radios">
-      <span class="row-label">Layout</span>
-      <label><input type="radio" name="arr" value="chrono"> chronological</label>
-      <label><input type="radio" name="arr" value="colorflow"> colour flow</label>
-      <label class="cols">cols <input type="number" id="cols" min="0" max="30" value="0" title="0 = automatic"></label>
-    </div>
-    <div class="row">
-      <button id="export" class="btn" type="button">Export dataset</button>
-      <label class="btn">Import dataset<input type="file" id="import" accept="application/json,.json" hidden></label>
-    </div>
-    <p class="hint">Everything is generated locally in your browser — photos are never uploaded anywhere.</p>
   </section>
 
-  <main id="mosaic" aria-label="Mosaic"></main>
+  <section id="scan" role="dialog" aria-modal="true" aria-label="Camera" hidden>
+    <video id="cam" playsinline muted autoplay></video>
+    <canvas id="overlay"></canvas>
+    <p id="s-hint" class="hint" role="status"></p>
+    <button id="s-close" class="round" type="button" aria-label="Close camera">&times;</button>
+  </section>
 
-  <div id="scan-ui" hidden>
-    <video id="cam" playsinline autoplay muted></video>
-    <div id="guide"><div id="scanline"></div></div>
-    <p id="scan-hint">Align the artwork inside the frame, then tap a tile</p>
-    <button id="scan-close" type="button" aria-label="Close camera">&times;</button>
-  </div>
+  <section id="viewer" role="dialog" aria-modal="true" aria-label="Photo" hidden>
+    <div id="ambient"></div>
+    <div id="stage"></div>
+    <canvas id="shards"></canvas>
+    <img id="photo" alt="">
+    <div id="caption"><span id="v-text"></span><span id="v-date"></span></div>
+    <p id="v-hint" class="hint"></p>
+    <button id="v-close" class="round" type="button" aria-label="Close photo">&times;</button>
+  </section>
 
-  <div id="viewer" hidden>
-    <canvas id="view-canvas"></canvas>
-    <div id="viewer-info"><strong id="v-date"></strong><span id="v-caption"></span></div>
-    <button id="v-close" type="button" aria-label="Close">&times;</button>
-  </div>
+  <div id="toast" role="status" hidden><span id="t-text"></span><button id="t-action" type="button" hidden></button></div>
 
-  <script src="pipeline.js"></script>
-  <script src="demo.js"></script>
-  <script src="app.js"></script>
+  <script src="pipeline.js?v=3"></script>
+  <script src="demo.js?v=3"></script>
+  <script src="library.js?v=3"></script>
+  <script src="vision.js?v=3"></script>
+  <script src="viewer.js?v=3"></script>
+  <script src="scan.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

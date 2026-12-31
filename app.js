@@ -1,465 +1,313 @@
+/* The main screen: the mosaic, adding photos, and the sheet with photos and settings. */
 'use strict';
-/* global Pipeline */
+/* global Pipeline, DemoSet, Library, Viewer, Scan */
 
-const $ = (s) => document.querySelector(s);
+const $ = (id) => document.getElementById(id);
 
-const mosaicEl = $('#mosaic');
-const panel = $('#panel');
-const datasetSel = $('#dataset');
-const fileInput = $('#files');
-const colsInput = $('#cols');
-const scanUi = $('#scan-ui');
-const video = $('#cam');
-const guide = $('#guide');
-const viewer = $('#viewer');
-const canvas = $('#view-canvas');
-const ctx = canvas.getContext('2d');
-const viewerInfo = $('#viewer-info');
+const settings = { color: 'kmeans', arrangement: 'chrono', cols: 0 };
+let own = [];   // the user's photos
+let demo = [];  // example photos, shown until there are own ones
+let mosaic = { tiles: [], cols: 1, rows: 1, wide: false };
 
-const LS_SETTINGS = 'mm.settings';
-const LS_PHOTOS = 'mm.photos';
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-const state = {
-  photos: [],        // [{id, name, date, caption, src, palette}]
-  tiles: [],
-  byPos: new Map(),
-  cols: 0,
-  rows: 0,
-  settings: { dataset: 'demo', color: 'kmeans', arrangement: 'chrono', cols: 0 },
-  imgCache: new Map(),
-};
+/* ---------- settings ---------- */
 
-let stream = null;
-let raf = null;
-let current = null;
-
-/* ---------- persistence ---------- */
+function adopt(s) {
+  if (['kmeans', 'saturated', 'average'].includes(s.color)) settings.color = s.color;
+  if (['chrono', 'colorflow'].includes(s.arrangement)) settings.arrangement = s.arrangement;
+  settings.cols = [3, 4, 5, 6, 7, 8].includes(+s.cols) ? +s.cols : 0;
+}
 
 function saveSettings() {
-  try { localStorage.setItem(LS_SETTINGS, JSON.stringify(state.settings)); } catch (e) { console.warn('settings not saved', e); }
+  try { localStorage.setItem('mm.settings', JSON.stringify(settings)); } catch (e) { console.warn('settings not saved', e); }
 }
 
-function loadSettings() {
-  try {
-    const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || 'null');
-    if (s) state.settings = Object.assign(state.settings, s);
-  } catch (e) { /* ignore */ }
+/* ---------- the mosaic ---------- */
+
+const corners = (el) => {
+  const r = el.getBoundingClientRect();
+  return [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
+};
+
+// The small pictures are needed for drawing, so they are loaded in advance. Leaves out damaged ones.
+async function withSmall(photos) {
+  await Promise.all(photos.map(async (p) => { p.small = await Library.loadImage(p.thumb).catch(() => null); }));
+  return photos.filter((p) => p.small);
 }
 
-function savePhotos() {
-  try { localStorage.setItem(LS_PHOTOS, JSON.stringify(state.photos)); }
-  catch (e) { alert('Could not save photos locally (storage full?). Try fewer/smaller photos.'); }
-}
-
-function loadSavedPhotos() {
-  try {
-    const p = JSON.parse(localStorage.getItem(LS_PHOTOS) || 'null');
-    return Array.isArray(p) && p.length ? p : null;
-  } catch (e) { return null; }
-}
-
-/* ---------- datasets ---------- */
-
-// Demo set is generated procedurally in the browser (demo.js) — no binary assets needed.
-function loadDemoPhotos() {
-  return DemoSet.generate(Pipeline);
-}
-
-/* ---------- image helpers ---------- */
-
-function readAsDataURL(file) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result);
-    r.onerror = reject;
-    r.readAsDataURL(file);
-  });
-}
-
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-}
-
-function pixelsFromImage(img, maxDim) {
-  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-  const w = Math.max(1, Math.round(img.width * scale));
-  const h = Math.max(1, Math.round(img.height * scale));
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const c2 = c.getContext('2d', { willReadFrequently: true });
-  c2.drawImage(img, 0, 0, w, h);
-  const d = c2.getImageData(0, 0, w, h).data;
-  const px = [];
-  for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2]]);
-  return px;
-}
-
-function resizeToDataUrl(img, maxDim, quality) {
-  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-  const w = Math.max(1, Math.round(img.width * scale));
-  const h = Math.max(1, Math.round(img.height * scale));
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  c.getContext('2d').drawImage(img, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', quality);
-}
-
-async function filesToPhotos(files) {
-  const photos = [];
-  let i = 0;
-  for (const f of files) {
-    if (!f.type.startsWith('image/')) continue;
-    i += 1;
-    const raw = await readAsDataURL(f);
-    const img = await loadImage(raw);
-    const palette = Pipeline.extractPalette(pixelsFromImage(img, 160));
-    photos.push({
-      id: String(i).padStart(2, '0'),
-      name: f.name,
-      date: '',
-      caption: '',
-      src: resizeToDataUrl(img, 800, 0.78),
-      palette,
-    });
-  }
-  return photos;
-}
-
-/* ---------- rendering ---------- */
-
-function render() {
-  const { tiles, cols, rows } = Pipeline.buildTiles(state.photos, state.settings);
-  state.tiles = tiles;
-  state.cols = cols;
-  state.rows = rows;
-  state.byPos = new Map(tiles.map((t) => [t.row + ',' + t.col, t]));
-
-  $('.sub').textContent =
-    `${tiles.length} memories in colour \u2014 tap a tile to reveal it`;
-
-  mosaicEl.innerHTML = '';
-  mosaicEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-  for (const t of tiles) {
-    const b = document.createElement('button');
-    b.className = 'tile';
-    b.type = 'button';
-    b.style.background = t.hex;
-    b.setAttribute('aria-label', `tile ${t.id}${t.caption ? ', ' + t.caption : ''}`);
-    b.addEventListener('click', () => openTile(t));
-    mosaicEl.appendChild(b);
-  }
-  layoutMosaic();
-}
-
-// Explicit square tiles + fit the whole mosaic into the viewport (works on any browser,
-// no reliance on aspect-ratio).
-function layoutMosaic() {
-  const cols = state.cols, rows = state.rows;
-  if (!cols || !rows || !mosaicEl.children.length) return;
-  const headerH = document.querySelector('header').offsetHeight || 0;
-  const availW = window.innerWidth * 0.96;
-  const availH = window.innerHeight - headerH - 24;
-  const w = Math.max(120, Math.min(620, availW, availH * (cols / rows)));
-  mosaicEl.style.width = w + 'px';
-  const gap = 3, pad = 3;
-  const tilePx = (w - pad * 2 - gap * (cols - 1)) / cols;
-  for (const el of mosaicEl.children) el.style.height = tilePx + 'px';
-}
-
-function applySettingsToUI() {
-  datasetSel.value = state.settings.dataset;
-  colsInput.value = state.settings.cols;
-  document.querySelector(`input[name="color"][value="${state.settings.color}"]`).checked = true;
-  document.querySelector(`input[name="arr"][value="${state.settings.arrangement}"]`).checked = true;
-}
-
-function readSettingsFromUI() {
-  state.settings.dataset = datasetSel.value;
-  state.settings.cols = parseInt(colsInput.value, 10) || 0;
-  state.settings.color = document.querySelector('input[name="color"]:checked').value;
-  state.settings.arrangement = document.querySelector('input[name="arr"]:checked').value;
-}
-
-async function useDataset(name) {
-  state.settings.dataset = name;
-  if (name === 'mine') {
-    const saved = loadSavedPhotos();
-    if (saved) state.photos = saved;
-    else { fileInput.click(); return; }
-  } else {
-    state.photos = await loadDemoPhotos();
-  }
-  saveSettings();
-  applySettingsToUI();
+// Draws the mosaic, with the example photos if there are no others.
+async function refresh() {
+  if (!own.length && !demo.length) demo = await withSmall(DemoSet.generate(Pipeline));
   render();
 }
 
-/* ---------- viewer: colour -> photo transition ---------- */
+const arrange = (cols) => Pipeline.buildTiles(own.length ? own : demo, { ...settings, cols });
 
-function getImg(tile) {
-  let img = state.imgCache.get(tile.id);
-  if (!img) {
-    img = new Image();
-    img.src = tile.src;
-    state.imgCache.set(tile.id, img);
-  }
-  return img;
+// A laptop shows the mosaic wide, a phone upright, unless the number of columns was chosen.
+function isWide() {
+  const { width, height } = $('wall').getBoundingClientRect();
+  return width > 1.1 * height;
 }
 
-function sizeCanvas() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const W = window.innerWidth;
-  const H = window.innerHeight;
-  canvas.width = Math.max(1, Math.round(W * dpr));
-  canvas.height = Math.max(1, Math.round(H * dpr));
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return [W, H];
-}
-
-function drawFrame(tile, img, e, W, H) {
-  ctx.fillStyle = tile.hex;
-  ctx.fillRect(0, 0, W, H);
-  if (e <= 0 || !img.width) return;
-
-  let dw = W;
-  let dh = (W * img.height) / img.width;
-  if (dh < H) {
-    dh = H;
-    dw = (H * img.width) / img.height;
-  }
-  const cell = Math.max(1, Math.round(30 * (1 - e) + 1));
-  const ow = Math.max(1, Math.ceil(dw / cell));
-  const oh = Math.max(1, Math.ceil(dh / cell));
-
-  const off = drawFrame._off || (drawFrame._off = document.createElement('canvas'));
-  off.width = ow;
-  off.height = oh;
-  const offCtx = off.getContext('2d');
-  offCtx.imageSmoothingEnabled = false;
-  offCtx.clearRect(0, 0, ow, oh);
-  offCtx.drawImage(img, 0, 0, ow, oh);
-
-  ctx.imageSmoothingEnabled = false;
-  ctx.globalAlpha = Math.min(1, e * 1.5);
-  ctx.drawImage(off, (W - dw) / 2, (H - dh) / 2, dw, dh);
-  ctx.globalAlpha = 1;
-}
-
-const easeInOutCubic = (t) =>
-  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-
-async function openTile(tile) {
-  const img = getImg(tile);
-  viewer.style.background = tile.hex;
-  viewer.hidden = false;
-  document.body.classList.add('locked');
-  $('#v-date').textContent = tile.date || tile.name || '';
-  $('#v-caption').textContent = tile.caption || '';
-  viewerInfo.classList.remove('show');
-
-  // make sure the photo is decoded before animating, so the reveal never ends on a blank colour
-  try { await img.decode(); } catch (e) { /* proceed; redraw on load below */ }
-  if (!img.complete && img.naturalWidth) {
-    img.addEventListener('load', () => {
-      if (current && current.tile === tile && current.done) {
-        const [W, H] = sizeCanvas();
-        drawFrame(tile, img, 1, W, H);
-      }
-    }, { once: true });
-  }
-
-  if (raf) cancelAnimationFrame(raf);
-  const DUR = 1700;
-  current = { tile, img, t0: performance.now(), done: false };
-
-  const step = (now) => {
-    const [W, H] = sizeCanvas();
-    const t = Math.min(1, (now - current.t0) / DUR);
-    if (t < 0.18) {
-      ctx.fillStyle = tile.hex;
-      ctx.fillRect(0, 0, W, H);
+// fresh: id of a photo that was just added; expect: number of tiles there will be in the end.
+function render({ fresh = '', expect = 0 } = {}) {
+  const have = own.length || expect ? own.length : demo.length, n = Math.max(have, expect), wide = isWide();
+  const [cols, rows] = Pipeline.gridDims(n, settings.cols, wide);
+  mosaic = { tiles: have ? arrange(cols).tiles : [], cols, rows, wide };
+  const cells = new Map(mosaic.tiles.map((t) => [t.row * cols + t.col, t])), items = [];
+  for (let i = 0, ghosts = n - have; i < cols * rows; i++) {
+    const t = cells.get(i);
+    if (!t && ghosts-- <= 0) continue;
+    const el = document.createElement(t ? 'button' : 'div');
+    el.style.gridArea = `${Math.floor(i / cols) + 1} / ${(i % cols) + 1}`;
+    if (t) {
+      el.type = 'button';
+      el.className = t.id === fresh ? 'tile fresh' : 'tile';
+      el.style.setProperty('--colour', t.hex);
+      el.setAttribute('aria-label', t.caption || (t.date ? 'Photo from ' + t.date.slice(0, 10) : `Photo ${i + 1}`));
+      el.addEventListener('click', () => Viewer.open(t, corners(el), { home: () => (el.isConnected ? corners(el) : null) }));
     } else {
-      drawFrame(tile, img, (t - 0.18) / 0.82, W, H);
+      el.className = 'ghost';
     }
-    if (t >= 1) {
-      current.done = true;
-      drawFrame(tile, img, 1, W, H);
-      viewerInfo.classList.add('show');
-      raf = null;
-      return;
-    }
-    raf = requestAnimationFrame(step);
-  };
-  raf = requestAnimationFrame(step);
-}
-
-function closeViewer() {
-  if (raf) cancelAnimationFrame(raf);
-  raf = null;
-  current = null;
-  viewer.hidden = true;
-  document.body.classList.remove('locked');
-}
-
-$('#v-close').addEventListener('click', closeViewer);
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    if (!viewer.hidden) closeViewer();
-    else if (!scanUi.hidden) setMode('browse');
+    items.push(el);
   }
-});
+  $('mosaic').replaceChildren(...items);
+  fit();
+  if (!expect) $('status').textContent = own.length ? plural(own.length, 'photo') : 'Example mosaic. Add your own photos to begin.';
+  if (!$('sheet').hidden) fillSheet();
+}
 
-window.addEventListener('resize', () => {
-  layoutMosaic();
-  if (!viewer.hidden && current) {
-    const [W, H] = sizeCanvas();
-    const done = current.done;
-    const t = done ? 1 : Math.min(1, (performance.now() - current.t0) / 1700);
-    const e = done ? 1 : easeInOutCubic(t);
-    drawFrame(current.tile, current.img, done ? 1 : Math.max(0, (e - 0.18) / 0.82), W, H);
+// Square tiles, as large as the free space allows, with narrow gaps: the camera needs those.
+function fit() {
+  if (mosaic.wide !== isWide() && !document.body.classList.contains('busy')) { render(); return; }
+  const { cols, rows } = mosaic, { width, height } = $('wall').getBoundingClientRect();
+  const rough = Math.min(240, width / (cols * 1.06 + 0.06), height / (rows * 1.06 + 0.06)), gap = Math.max(2, Math.round(rough * 0.055));
+  const tile = Math.max(8, Math.floor(Math.min(240, (width - (cols + 1) * gap) / cols, (height - (rows + 1) * gap) / rows)));
+  const { style } = $('mosaic');
+  style.setProperty('--tile', tile + 'px');
+  style.setProperty('--gap', gap + 'px');
+  style.gridTemplateColumns = `repeat(${cols}, ${tile}px)`;
+}
+
+/* ---------- adding photos ---------- */
+
+const same = (a, b) => a.w === b.w && a.h === b.h && JSON.stringify(a.palette) === JSON.stringify(b.palette);
+
+// Turns pictures into tiles one by one. list: [{ make: () => Promise of a record }]
+async function build(list) {
+  const result = { double: 0, bad: 0, unsaved: 0 }, expect = own.length + list.length;
+  $('toast').hidden = true; // with an "Undo" that would no longer fit
+  document.body.classList.add('busy');
+  render({ expect });
+  for (let i = 0; i < list.length; i++) {
+    $('status').textContent = `Making tiles: ${i + 1} of ${list.length}`;
+    try {
+      const rec = await list[i].make();
+      if (own.some((p) => same(p, rec))) { result.double++; continue; }
+      const { photo, saved } = await Library.put(rec);
+      if (!saved) result.unsaved++;
+      photo.small = await Library.loadImage(photo.thumb);
+      own = [...own, photo].sort(Library.byDate);
+      render({ fresh: photo.id, expect });
+    } catch (e) { console.warn('photo skipped', e); result.bad++; }
   }
-  if (!scanUi.hidden) layoutGuide();
-});
-
-/* ---------- modes: browse / scan / panel ---------- */
-
-function setMode(mode) {
-  const browsing = mode === 'browse';
-  const scanning = mode === 'scan';
-  $('#btn-browse').classList.toggle('active', browsing);
-  $('#btn-scan').classList.toggle('active', scanning);
-  $('#btn-panel').classList.toggle('active', mode === 'panel');
-  panel.hidden = mode !== 'panel';
-  mosaicEl.style.display = browsing || mode === 'panel' ? '' : 'none';
-  if (browsing || mode === 'panel') exitScan();
-  else enterScan();
+  document.body.classList.remove('busy');
+  await refresh();
+  if (own.length && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  return result;
 }
 
-async function enterScan() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setMode('browse');
-    alert(window.isSecureContext
-      ? 'Camera not available in this browser. Browse mode still works.'
-      : 'The camera only works over a secure https:// link. Browse mode still works here.');
-    return;
-  }
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment' },
-      audio: false,
-    });
-  } catch (err) {
-    setMode('browse');
-    alert(err.name === 'NotAllowedError'
-      ? 'Camera permission denied. Allow the camera for this site, or use Browse mode.'
-      : 'Could not start the camera. Browse mode still works.');
-    return;
-  }
-  video.srcObject = stream;
-  layoutGuide();
-  scanUi.hidden = false;
+async function addFiles(files) {
+  const pictures = files.filter(Library.isPicture), chosen = pictures.slice(0, Library.MAX - own.length);
+  if (!chosen.length) { toast('No photos in that selection.'); return; }
+  const dated = await Promise.all(chosen.map(async (file, order) => ({ file, order, date: await Library.takenAt(file) })));
+  const before = own.length, { double, bad, unsaved } = await build(dated.sort(Library.byDate).map(({ file, date }) => ({ make: () => Library.fromFile(file, date) })));
+  const left = pictures.length - chosen.length, notes = [];
+  if (left) notes.push(`A mosaic holds ${Library.MAX} photos, so ${left} ${left === 1 ? 'was' : 'were'} left out.`);
+  if (double) notes.push(`${plural(double, 'photo was', 'photos were')} already in the mosaic.`);
+  if (bad) notes.push(`${plural(bad, 'file')} could not be read.`);
+  if (unsaved) notes.push('This browser does not keep photos: they are gone when you close the page.');
+  if (notes.length) toast(notes.join(' '));
+  else if (before < 9 && own.length >= 9) toast('Your mosaic is ready. To scan it, print it or show it on another screen.', 'Save picture', savePicture);
 }
 
-function exitScan() {
-  if (stream) {
-    for (const t of stream.getTracks()) t.stop();
-    stream = null;
-  }
-  video.srcObject = null;
-  scanUi.hidden = true;
-}
-
-function layoutGuide() {
-  const ratio = state.cols / state.rows;
-  const w = Math.min(window.innerWidth * 0.92, window.innerHeight * 0.72 * ratio);
-  guide.style.width = w + 'px';
-  guide.style.height = w / ratio + 'px';
-}
-
-scanUi.addEventListener('click', (e) => {
-  const r = guide.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width;
-  const y = (e.clientY - r.top) / r.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return;
-  const col = Math.min(state.cols - 1, Math.floor(x * state.cols));
-  const row = Math.min(state.rows - 1, Math.floor(y * state.rows));
-  const tile = state.byPos.get(row + ',' + col);
-  if (tile) openTile(tile);
-});
-
-/* ---------- panel wiring ---------- */
-
-$('#btn-browse').addEventListener('click', () => setMode('browse'));
-$('#btn-scan').addEventListener('click', () => setMode('scan'));
-$('#btn-panel').addEventListener('click', () => setMode(panel.hidden ? 'panel' : 'browse'));
-$('#scan-close').addEventListener('click', (e) => { e.stopPropagation(); setMode('browse'); });
-
-datasetSel.addEventListener('change', () => useDataset(datasetSel.value));
-
-for (const name of ['color', 'arr']) {
-  document.querySelectorAll(`input[name="${name}"]`).forEach((el) =>
-    el.addEventListener('change', () => { readSettingsFromUI(); saveSettings(); render(); })
-  );
-}
-colsInput.addEventListener('change', () => { readSettingsFromUI(); saveSettings(); render(); });
-
-fileInput.addEventListener('change', async () => {
-  if (!fileInput.files.length) return;
-  const photos = await filesToPhotos(fileInput.files);
-  fileInput.value = '';
-  if (!photos.length) { alert('No image files found.'); return; }
-  state.photos = photos;
-  state.settings.dataset = 'mine';
-  savePhotos();
-  saveSettings();
-  applySettingsToUI();
-  render();
-  setMode('browse');
-});
-
-$('#export').addEventListener('click', () => {
-  const payload = JSON.stringify({ app: 'memory-mosaic', version: 1, settings: state.settings, photos: state.photos });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
-  a.download = 'memory-mosaic-dataset.json';
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
-
-$('#import').addEventListener('change', async (e) => {
-  const f = e.target.files[0];
+$('files').addEventListener('change', (e) => {
+  const files = [...e.target.files]; // a copy, because the next line empties the original list
   e.target.value = '';
-  if (!f) return;
-  try {
-    const data = JSON.parse(await f.text());
-    if (!data.photos || !Array.isArray(data.photos)) throw new Error('bad file');
-    state.photos = data.photos;
-    if (data.settings) state.settings = Object.assign(state.settings, data.settings, { dataset: 'mine' });
-    savePhotos();
-    saveSettings();
-    applySettingsToUI();
-    render();
-    setMode('browse');
-  } catch (err) {
-    alert('Could not import that file.');
-  }
+  if (files.length) addFiles(files);
 });
 
-/* ---------- boot ---------- */
+$('add').addEventListener('click', (e) => {
+  if (own.length < Library.MAX) return;
+  e.preventDefault();
+  sheet(true);
+  toast(`Your mosaic is full (${Library.MAX} photos). Remove some to add others.`);
+});
 
-(async function init() {
-  loadSettings();
-  applySettingsToUI();
-  if (state.settings.dataset === 'mine' && loadSavedPhotos()) {
-    state.photos = loadSavedPhotos();
-  } else {
-    state.settings.dataset = 'demo';
-    state.photos = await loadDemoPhotos();
+/* ---------- photos and settings ---------- */
+
+function sheet(show) {
+  if (show) fillSheet();
+  $('sheet').hidden = !show;
+  (show ? $('sheet-close') : $('edit')).focus({ preventScroll: true });
+}
+
+function fillSheet() {
+  $('sheet-title').textContent = own.length ? 'Your photos' : 'Example photos';
+  $('count').textContent = own.length ? `${own.length} of ${Library.MAX}` : 'They disappear when you add your own.';
+  $('thumbs').replaceChildren(...own.map((p) => {
+    const li = document.createElement('li'), img = document.createElement('img'), b = document.createElement('button');
+    img.src = p.thumb;
+    img.alt = p.caption || (p.date ? 'Photo from ' + p.date.slice(0, 10) : 'Photo');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Remove: ' + img.alt);
+    b.addEventListener('click', () => removePhoto(p));
+    li.append(img, b);
+    return li;
+  }));
+  for (const name of ['color', 'arrangement']) document.querySelector(`input[name="${name}"][value="${settings[name]}"]`).checked = true;
+  $('cols').value = settings.cols;
+  $('export').hidden = $('clear').hidden = !own.length;
+}
+
+async function removePhoto(photo) {
+  const rec = await Library.get(photo.id).catch(() => null);
+  own = own.filter((p) => p !== photo);
+  await refresh();
+  await Library.remove(photo.id).catch((e) => console.warn('not removed', e));
+  toast('Photo removed', 'Undo', async () => {
+    if (rec) await Library.put(rec);
+    own = [...own, photo].sort(Library.byDate);
+    render();
+  });
+}
+
+async function removeAll() {
+  own = [];
+  await Library.clear().catch((e) => console.warn('not removed', e));
+}
+
+for (const input of document.querySelectorAll('fieldset input')) {
+  input.addEventListener('change', () => { settings[input.name] = input.value; saveSettings(); render(); });
+}
+$('cols').addEventListener('change', (e) => { settings.cols = +e.target.value; saveSettings(); render(); });
+$('edit').addEventListener('click', () => sheet(true));
+$('sheet-close').addEventListener('click', () => sheet(false));
+$('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) sheet(false); });
+$('clear').addEventListener('click', () => {
+  if (window.confirm(`Remove all ${own.length} photos from the app? The originals stay in your photo library.`)) removeAll().then(refresh);
+});
+
+/* ---------- picture and file ---------- */
+
+// On a phone through the share menu (save, AirDrop, mail), on a computer as a download.
+async function hand(blob, name) {
+  const file = new File([blob], name, { type: blob.type });
+  if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) {
+      if (e.name === 'AbortError') return;
+      // preparing the file took so long that the phone wants another tap
+      if (e.name === 'NotAllowedError') { toast('The file is ready.', 'Save', () => hand(blob, name)); return; }
+    }
   }
-  render();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// The mosaic as a flat picture, to print it or to show it on another screen and scan it there.
+function picture() {
+  const { tiles, cols, rows } = mosaic, tile = Math.floor(2400 / (Math.max(cols, rows) * 1.06)), gap = Math.round(tile * 0.055);
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = cols * tile + (cols + 1) * gap; c.height = rows * tile + (rows + 1) * gap;
+  g.fillRect(0, 0, c.width, c.height);
+  for (const t of tiles) { g.fillStyle = t.hex; g.fillRect(gap + t.col * (tile + gap), gap + t.row * (tile + gap), tile, tile); }
+  return new Promise((resolve) => c.toBlob(resolve, 'image/png'));
+}
+
+const savePicture = async () => hand(await picture(), 'memory-mosaic.png');
+$('save-picture').addEventListener('click', savePicture);
+$('export').addEventListener('click', async () => hand(await Library.pack(own.map((p) => p.id), settings), 'memory-mosaic.json'));
+
+$('import').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let data = null;
+  try { data = JSON.parse(await file.text()); } catch (err) { /* handled below */ }
+  const photos = data && Array.isArray(data.photos) ? data.photos.filter((p) => p && /^data:image\//.test(p.src)).slice(0, Library.MAX) : [];
+  if (!photos.length) { toast('That file does not come from Memory Mosaic.'); return; }
+  if (own.length && !window.confirm(`Replace the ${plural(own.length, 'photo')} in the app with the ${photos.length} from the file?`)) return;
+  await removeAll();
+  adopt(data.settings || {});
+  saveSettings();
+  sheet(false);
+  const text = (v) => (typeof v === 'string' ? v : '');
+  const { bad } = await build(photos.map((p) => ({
+    make: async () => Library.fromImage(await Library.loadImage(p.src), { name: text(p.name), date: text(p.date), caption: text(p.caption) }),
+  })));
+  if (bad) toast(`${plural(bad, 'photo')} in the file could not be read.`);
+});
+
+/* ---------- messages ---------- */
+
+let toastTimer = 0;
+function toast(text, action = '', work = null) {
+  clearTimeout(toastTimer);
+  $('t-text').textContent = text;
+  $('t-action').hidden = !action;
+  $('t-action').textContent = action;
+  $('t-action').onclick = () => { $('toast').hidden = true; work(); };
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, Math.max(5000, text.length * 75));
+}
+
+/* ---------- views on top of each other ---------- */
+
+$('scan-open').addEventListener('click', () => {
+  $('toast').hidden = true;
+  if (mosaic.tiles.length < 9) { toast('Scanning needs at least 9 photos: the camera recognises the mosaic by its colours.'); return; }
+  // the mosaic in front of the camera may be on another screen, turned the other way
+  const n = mosaic.tiles.length, columns = new Set([mosaic.cols, Pipeline.gridDims(n)[0], Pipeline.gridDims(n, 0, true)[0]]);
+  Scan.open(...[...columns].map(arrange)).catch((e) => toast(e.message));
+});
+
+// What lies underneath an open view must not be reachable by keyboard or screen reader.
+const layers = [$('sheet'), $('scan'), $('viewer')];
+const cover = new MutationObserver(() => {
+  $('home').inert = layers.some((l) => !l.hidden);
+  $('scan').inert = !$('viewer').hidden;
+  if (!$('viewer').hidden) $('toast').hidden = true;
+});
+for (const l of layers) cover.observe(l, { attributes: true, attributeFilter: ['hidden'] });
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (Viewer.isOpen) Viewer.back();
+  else if (Scan.isOpen) Scan.close();
+  else if (!$('sheet').hidden) sheet(false);
+});
+
+/* ---------- start ---------- */
+
+// Photos from the first version of the app, which kept them in a much smaller storage.
+async function moveOldPhotos() {
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem('mm.photos')); } catch (e) { /* nothing usable */ }
+  if (!Array.isArray(old) || !old.length) return;
+  const { bad, unsaved } = await build(old.slice(0, Library.MAX - own.length).map((p) => ({
+    make: async () => Library.fromImage(await Library.loadImage(p.src), { name: p.name || '', date: p.date || '', caption: p.caption || '' }),
+  })));
+  if (!bad && !unsaved) localStorage.removeItem('mm.photos');
+}
+
+(async function start() {
+  try { adopt(JSON.parse(localStorage.getItem('mm.settings')) || {}); } catch (e) { /* first visit */ }
+  try { own = await withSmall(await Library.all()); } catch (e) { console.warn('stored photos not available', e); }
+  await refresh();
+  new ResizeObserver(fit).observe($('wall'));
+  await moveOldPhotos();
 })();

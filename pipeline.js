@@ -136,8 +136,16 @@
     };
   }
 
-  function gridDims(n, cols) {
-    if (!cols || cols <= 0) cols = Math.ceil(Math.sqrt(n));
+  // Automatic columns: upright like a phone and nearly square, or a little taller if that leaves
+  // fewer gaps at the end. wide: the same turned on its side, for wide screens.
+  function gridDims(n, cols, wide) {
+    if (!cols || cols <= 0) {
+      const rows = (c) => Math.ceil(n / c);
+      cols = Math.ceil(Math.sqrt(n)) || 1;
+      if (rows(cols) < cols && cols > 1) cols--;
+      for (let c = cols - 1; c > 0 && rows(c) / c <= 1.6; c--) if (rows(c) * c < rows(cols) * cols) cols = c;
+      if (wide) cols = rows(cols) || 1;
+    }
     return [cols, Math.ceil(n / cols)];
   }
 
@@ -145,7 +153,7 @@
     return ((Math.atan2(lab[2], lab[1]) * 180) / Math.PI + 360) % 360;
   }
 
-  // photos: [{id, name, date, caption, src, palette}] -> {tiles, cols, rows}
+  // photos: [{palette, ...anything}] -> {tiles, cols, rows}; a tile is its photo plus colour and place
   // opts: {color: 'kmeans'|'saturated'|'average', arrangement: 'chrono'|'colorflow', cols}
   function buildTiles(photos, opts) {
     const color = opts.color || 'kmeans';
@@ -170,10 +178,7 @@
     const tiles = photos.map((p, i) => {
       const pal = p.palette[color];
       const rc = pos[i];
-      return {
-        id: p.id, name: p.name, date: p.date || '', caption: p.caption || '',
-        src: p.src, hex: pal.hex, rgb: pal.rgb, lab: pal.lab, row: rc[0], col: rc[1],
-      };
+      return Object.assign({}, p, { hex: pal.hex, rgb: pal.rgb, lab: pal.lab, row: rc[0], col: rc[1] });
     });
     return { tiles, cols, rows };
   }

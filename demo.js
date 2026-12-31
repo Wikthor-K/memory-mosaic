@@ -52,8 +52,11 @@
     };
   }
 
-  function hsl(h, s, v) {
-    return `hsl(${(((h % 1) + 1) % 1) * 360},${Math.round(s * 100)}%,${Math.round(v * 100)}%)`;
+  // The colours are given as hue, saturation, value (as in gen/make_placeholders.py), while CSS wants
+  // hue, saturation, lightness. Passing the value on as lightness would wash everything out to white.
+  function hsv(h, s, v) {
+    const l = v * (1 - s / 2), sl = l > 0 && l < 1 ? (v - l) / Math.min(l, 1 - l) : 0;
+    return `hsl(${(((h % 1) + 1) % 1) * 360},${(sl * 100).toFixed(1)}%,${(l * 100).toFixed(1)}%)`;
   }
 
   function drawPhoto(t, W, H) {
@@ -64,21 +67,21 @@
     const h = hueAt(t);
 
     const grad = g.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, hsl(h, 0.55, 0.96));
-    grad.addColorStop(1, hsl(h, 0.30, 0.74));
+    grad.addColorStop(0, hsv(h, 0.55, 0.96));
+    grad.addColorStop(1, hsv(h, 0.30, 0.74));
     g.fillStyle = grad;
     g.fillRect(0, 0, W, H);
 
     const sx = W * (0.2 + 0.6 * t);
     const sy = H * (0.28 + 0.18 * Math.sin(t * Math.PI));
-    g.fillStyle = hsl(0.11, 0.55, 1);
+    g.fillStyle = hsv(0.11, 0.55, 1);
     g.beginPath();
-    g.arc(sx, sy, 70 + 20 * t, 0, Math.PI * 2);
+    g.arc(sx, sy, W * (0.06 + 0.012 * t), 0, Math.PI * 2);
     g.fill();
 
     const ridges = [[0.06, 0.68, 0.42, 0], [0.09, 0.78, 0.28, 2]];
     for (const [amp, base, v, phase] of ridges) {
-      g.fillStyle = hsl(h - 0.04, 0.5, v);
+      g.fillStyle = hsv(h - 0.04, 0.5, v);
       g.beginPath();
       g.moveTo(0, H);
       for (let x = 0; x <= W; x += 8) {
@@ -126,18 +129,14 @@
 
   // Pipeline: the pipeline.js API (passed in so this file stays load-order independent)
   function generate(Pipeline) {
-    const W = 480, H = 360;
+    const W = 640, H = 480;
     const photos = [];
     for (let i = 0; i < CAPTIONS.length; i++) {
       const t = i / (CAPTIONS.length - 1);
       const canvas = drawPhoto(t, W, H);
-      const [date, caption] = CAPTIONS[i];
+      const [date, caption] = CAPTIONS[i], src = canvas.toDataURL('image/jpeg', 0.85);
       photos.push({
-        id: String(i + 1).padStart(2, '0'),
-        name: `demo-${i + 1}.jpg`,
-        date,
-        caption,
-        src: canvas.toDataURL('image/jpeg', 0.8),
+        id: String(i + 1).padStart(2, '0'), date, caption, w: W, h: H, full: src, thumb: src,
         palette: Pipeline.extractPalette(canvasPixels(canvas, 160)),
       });
     }
