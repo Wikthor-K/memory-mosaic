@@ -1,6 +1,9 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 
+/* The strip behind the clock belongs to the iPhone, no page can draw there. It has the colour --wall,
+   so every view starts with exactly this colour at its top edge. The same colour is in index.html
+   (theme-color) and twice in manifest.webmanifest. */
 :root {
   --wall: #101012;
   --panel: #1b1b1e;
@@ -37,7 +40,7 @@ input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; po
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: radial-gradient(120% 60% at 50% 0%, #26252a, transparent 70%) var(--wall);
+  background: var(--wall);
 }
 
 header { position: relative; padding: calc(var(--top) + 14px) 16px 10px; text-align: center; }
@@ -103,10 +106,12 @@ footer {
 }
 .big.primary { background: var(--text); border-color: var(--text); color: #141416; }
 .big:active { opacity: 0.8; }
-.big svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .busy .big, .busy #edit { opacity: 0.35; pointer-events: none; }
 
 .round {
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
   flex: none;
@@ -128,7 +133,7 @@ footer {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.6);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.6) 32px);
   animation: appear 0.2s;
 }
 @keyframes appear { from { opacity: 0; } }
@@ -162,14 +167,16 @@ h2 { margin: 0; font: 500 21px/1.2 var(--serif); }
 #count { margin: 3px 0 0; font-size: 14px; color: var(--quiet); }
 
 #thumbs {
+  position: relative;
+  z-index: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   gap: 8px;
-  margin: 6px 0 20px;
+  margin: 6px 0;
   padding: 0;
   list-style: none;
 }
-#thumbs li { position: relative; padding-top: 100%; }
+#thumbs li { position: relative; aspect-ratio: 1; }
 #thumbs img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #111113; border-radius: 8px; }
 #thumbs button {
   position: absolute;
@@ -194,6 +201,25 @@ h2 { margin: 0; font: 500 21px/1.2 var(--serif); }
   line-height: 22px;
 }
 
+/* the photos as a pile: five of them fanned out, all others hidden behind the fifth */
+#thumbs.pile { grid-template-columns: repeat(4, minmax(0, 66px)) 92px 1fr; gap: 0; padding: 4px 0; cursor: pointer; }
+.pile li { grid-area: 1 / 5; width: 92px; rotate: -8deg; }
+.pile li:nth-child(1) { grid-column: 1; rotate: -3deg; }
+.pile li:nth-child(2) { grid-column: 2; rotate: 2deg; }
+.pile li:nth-child(3) { grid-column: 3; rotate: -2deg; }
+.pile li:nth-child(4) { grid-column: 4; rotate: 3deg; }
+.pile li:nth-child(5) { rotate: -1deg; }
+.pile li:nth-child(6) { rotate: 7deg; }
+#thumbs.pile img { object-fit: cover; }
+.pile li:nth-child(-n + 7) img { box-shadow: 0 0 0 2px var(--panel), 0 4px 12px rgba(0, 0, 0, 0.5); }
+#thumbs.pile button { display: none; }
+#thumbs.pile::after { content: attr(data-more); grid-area: 1 / 6; align-self: center; padding-left: 12px; font-size: 17px; color: var(--quiet); }
+
+#all { display: flex; align-items: center; gap: 6px; height: 44px; margin: 0 0 12px; padding: 0; border: 0; background: none; font-size: 15px; }
+#all svg { width: 18px; height: 18px; transition: transform 0.3s ease; }
+#all[aria-expanded="true"] svg { transform: rotate(180deg); }
+#all[hidden] + fieldset { margin-top: 18px; }
+
 fieldset { margin: 0 0 16px; padding: 0; border: 0; }
 fieldset div { display: flex; padding: 3px; border-radius: 12px; background: #111113; }
 legend { padding: 0 0 6px; font-size: 14px; color: var(--quiet); }
@@ -214,9 +240,10 @@ select { height: 44px; padding: 0 12px; border: 1px solid var(--line); border-ra
 
 /* ---- camera ---- */
 
-#scan { position: fixed; inset: 0; z-index: 20; overflow: hidden; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; }
+#scan { position: fixed; inset: 0; z-index: 20; overflow: hidden; background: var(--wall); touch-action: none; user-select: none; -webkit-user-select: none; }
 #cam, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
 #cam { object-fit: cover; }
+#scan::after { content: ""; position: absolute; inset: 0 0 auto; height: 90px; background: linear-gradient(var(--wall), transparent); pointer-events: none; }
 
 .hint {
   position: absolute;
@@ -235,20 +262,30 @@ select { height: 44px; padding: 0 12px; border: 1px solid var(--line); border-ra
 }
 .hint:empty { display: none; }
 
-#s-close, #v-close { position: absolute; top: calc(var(--top) + 10px); right: calc(var(--right) + 12px); }
+#s-close { position: absolute; z-index: 1; top: calc(var(--top) + 10px); right: calc(var(--right) + 12px); }
 
 /* ---- photo ---- */
 
 #viewer { position: fixed; inset: 0; z-index: 30; overflow: hidden; }
-#ambient { position: absolute; inset: 0; opacity: 0; transition: opacity 0.4s ease; }
+/* --glow: the colour of the tile, as "red green blue" */
+#ambient {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--wall), transparent 120px),
+    radial-gradient(130% 80% at 50% 42%, rgb(var(--glow) / 0.5), rgb(var(--glow) / 0.24) 55%, rgb(var(--glow) / 0.12)),
+    #000;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
 #viewer.on #ambient { opacity: 1; }
 #shards { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 /* the photo is fitted into this area, whole */
 #stage {
   position: absolute;
-  top: calc(var(--top) + 62px);
-  bottom: calc(var(--bottom) + 150px);
+  top: calc(var(--top) + 16px);
+  bottom: calc(var(--bottom) + 158px);
   left: calc(var(--left) + 10px);
   right: calc(var(--right) + 10px);
 }
@@ -260,7 +297,7 @@ select { height: 44px; padding: 0 12px; border: 1px solid var(--line); border-ra
   position: absolute;
   left: 24px;
   right: 24px;
-  bottom: calc(var(--bottom) + 80px);
+  bottom: calc(var(--bottom) + 90px);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -272,14 +309,26 @@ select { height: 44px; padding: 0 12px; border: 1px solid var(--line); border-ra
 #viewer.on.shown #caption { opacity: 1; transform: none; }
 #v-text { font: 500 20px/1.25 var(--serif); }
 #v-date { font-size: 15px; color: rgba(255, 255, 255, 0.78); }
-#viewer .hint, #viewer .round { opacity: 0; transition: opacity 0.4s ease; }
-#viewer.on .hint, #viewer.on .round { opacity: 1; }
+
+#v-close {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--bottom) + 16px);
+  width: 56px;
+  height: 56px;
+  margin-left: -28px;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+#viewer.on #v-close { opacity: 1; }
+#v-close svg { width: 26px; height: 26px; }
 
 @media (orientation: landscape) and (max-height: 500px) {
   header { padding-top: calc(var(--top) + 6px); padding-bottom: 4px; }
   #stage { top: calc(var(--top) + 10px); bottom: calc(var(--bottom) + 58px); left: calc(var(--left) + 66px); right: calc(var(--right) + 66px); }
   #caption { bottom: calc(var(--bottom) + 8px); }
-  #viewer .hint { display: none; }
+  #v-close { top: 50%; bottom: auto; left: calc(var(--left) + 9px); width: 48px; height: 48px; margin: -24px 0 0; }
 }
 
 /* ---- messages ---- */

@@ -239,7 +239,7 @@ const Scan = (() => {
     ctx.fillStyle = `rgba(0,0,0,${dim})`;
     ctx.fillRect(0, 0, me.W, me.H);
     Viewer.open(piece.tile, whole ? piece.frame : piece.quad, {
-      hint: 'Move back to return to the mosaic', whole, home,
+      whole, home,
       onClose: () => {
         me.photo = null;
         me.last = performance.now();

@@ -10,7 +10,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <!-- Raise ?v= everywhere in this file with every release, or phones keep old files for a while. -->
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <div id="home">
@@ -42,6 +42,10 @@
         <button id="sheet-close" class="round" type="button" aria-label="Close">&times;</button>
       </div>
       <ul id="thumbs"></ul>
+      <button id="all" type="button" aria-controls="thumbs">
+        <span></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
 
       <fieldset>
         <legend>Tile colour</legend>
@@ -88,18 +92,19 @@
     <canvas id="shards"></canvas>
     <img id="photo" alt="">
     <div id="caption"><span id="v-text"></span><span id="v-date"></span></div>
-    <p id="v-hint" class="hint"></p>
-    <button id="v-close" class="round" type="button" aria-label="Close photo">&times;</button>
+    <button id="v-close" class="round" type="button" aria-label="Back">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>
+    </button>
   </section>
 
   <div id="toast" role="status" hidden><span id="t-text"></span><button id="t-action" type="button" hidden></button></div>
 
-  <script src="pipeline.js?v=3"></script>
-  <script src="demo.js?v=3"></script>
-  <script src="library.js?v=3"></script>
-  <script src="vision.js?v=3"></script>
-  <script src="viewer.js?v=3"></script>
-  <script src="scan.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="pipeline.js?v=4"></script>
+  <script src="demo.js?v=4"></script>
+  <script src="library.js?v=4"></script>
+  <script src="vision.js?v=4"></script>
+  <script src="viewer.js?v=4"></script>
+  <script src="scan.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

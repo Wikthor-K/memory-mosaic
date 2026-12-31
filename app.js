@@ -141,40 +141,88 @@ $('files').addEventListener('change', (e) => {
 $('add').addEventListener('click', (e) => {
   if (own.length < Library.MAX) return;
   e.preventDefault();
-  sheet(true);
+  sheet(true, true);
   toast(`Your mosaic is full (${Library.MAX} photos). Remove some to add others.`);
 });
 
 /* ---------- photos and settings ---------- */
 
-function sheet(show) {
-  if (show) fillSheet();
+let spread = false; // are all photos laid out, or do they lie in a pile?
+
+function sheet(show, all = false) {
+  if (show) { spread = all; fillSheet(); }
   $('sheet').hidden = !show;
-  (show ? $('sheet-close') : $('edit')).focus({ preventScroll: true });
+  $('thumbs').parentElement.scrollTop = 0;
+  // a moment later, when the main screen is no longer inert (see "views on top of each other")
+  setTimeout(() => (show ? $('sheet-close') : $('edit')).focus({ preventScroll: true }));
 }
+
+// When things in the sheet move, the second half of a double tap would hit what is there now.
+let quiet = 0;
+const settle = () => { quiet = performance.now() + 400; };
+$('sheet').addEventListener('click', (e) => { if (performance.now() < quiet) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 function fillSheet() {
   $('sheet-title').textContent = own.length ? 'Your photos' : 'Example photos';
   $('count').textContent = own.length ? `${own.length} of ${Library.MAX}` : 'They disappear when you add your own.';
-  $('thumbs').replaceChildren(...own.map((p) => {
+  $('thumbs').replaceChildren(...own.map((p, i) => {
     const li = document.createElement('li'), img = document.createElement('img'), b = document.createElement('button');
     img.src = p.thumb;
     img.alt = p.caption || (p.date ? 'Photo from ' + p.date.slice(0, 10) : 'Photo');
     b.type = 'button';
     b.setAttribute('aria-label', 'Remove: ' + img.alt);
     b.addEventListener('click', () => removePhoto(p));
+    li.style.zIndex = own.length - i; // in the pile, the first one lies on top
     li.append(img, b);
     return li;
   }));
+  pile();
   for (const name of ['color', 'arrangement']) document.querySelector(`input[name="${name}"][value="${settings[name]}"]`).checked = true;
   $('cols').value = settings.cols;
   $('export').hidden = $('clear').hidden = !own.length;
 }
 
+// More than four photos lie in a pile until it is tapped.
+function pile() {
+  const n = own.length, many = n > 4, piled = many && !spread;
+  $('thumbs').classList.toggle('pile', piled);
+  $('thumbs').dataset.more = n > 5 ? `+${n - 5}` : '';
+  $('all').hidden = !many;
+  $('all').setAttribute('aria-expanded', !piled);
+  $('all').firstElementChild.textContent = piled ? `Show all ${n} photos` : 'Show fewer';
+}
+
+// Lays all photos out, or piles them up again. Each one glides from its old place to the new one.
+function lay(all) {
+  settle();
+  const list = $('thumbs'), panel = list.parentElement, cards = [...list.children];
+  const measure = () => ({
+    height: list.offsetHeight,
+    cards: cards.map((c) => ({ x: c.offsetLeft + c.offsetWidth / 2, y: c.offsetTop + c.offsetHeight / 2 - panel.scrollTop, w: c.offsetWidth, turn: getComputedStyle(c).rotate })),
+  });
+  for (const a of list.getAnimations({ subtree: true })) a.cancel(); // from a tap just before
+  const from = measure();
+  spread = all;
+  pile();
+  if (!all) panel.scrollTop = 0;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const to = measure(), time = { duration: 480, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };
+  list.animate([{ height: from.height + 'px' }, { height: to.height + 'px' }], time);
+  cards.forEach((card, i) => {
+    const a = from.cards[i], b = to.cards[i];
+    card.animate([
+      { translate: `${a.x - b.x}px ${a.y - b.y}px`, scale: a.w / b.w, rotate: a.turn },
+      { translate: '0px 0px', scale: 1, rotate: b.turn },
+    ], { ...time, delay: all ? Math.min(i, 20) * 9 : 0, fill: 'backwards' });
+  });
+}
+
 async function removePhoto(photo) {
+  settle();
   const rec = await Library.get(photo.id).catch(() => null);
   own = own.filter((p) => p !== photo);
   await refresh();
+  settle();
   await Library.remove(photo.id).catch((e) => console.warn('not removed', e));
   toast('Photo removed', 'Undo', async () => {
     if (rec) await Library.put(rec);
@@ -194,6 +242,8 @@ for (const input of document.querySelectorAll('fieldset input')) {
 $('cols').addEventListener('change', (e) => { settings.cols = +e.target.value; saveSettings(); render(); });
 $('edit').addEventListener('click', () => sheet(true));
 $('sheet-close').addEventListener('click', () => sheet(false));
+$('all').addEventListener('click', () => lay(!spread));
+$('thumbs').addEventListener('click', () => { if ($('thumbs').classList.contains('pile')) lay(true); });
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) sheet(false); });
 $('clear').addEventListener('click', () => {
   if (window.confirm(`Remove all ${own.length} photos from the app? The originals stay in your photo library.`)) removeAll().then(refresh);

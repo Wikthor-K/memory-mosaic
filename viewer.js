@@ -5,7 +5,7 @@
 const Viewer = (() => {
   const $ = (id) => document.getElementById(id);
   const root = $('viewer'), ambient = $('ambient'), canvas = $('shards'), ctx = canvas.getContext('2d');
-  const stage = $('stage'), img = $('photo'), caption = $('caption'), hint = $('v-hint');
+  const stage = $('stage'), img = $('photo'), caption = $('caption');
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const TIME = 1050; // of the flight, in ms
 
@@ -87,18 +87,16 @@ const Viewer = (() => {
   }
 
   // photo: a tile { full, small, w, h, date, caption, rgb }; quad: where it is on the screen now.
-  // options: { hint, whole: the quad already shows the photo, home: () => quad to return to, onClose }
+  // options: { whole: the quad already shows the photo, home: () => quad to return to, onClose }
   function open(photo, quad, options = {}) {
     if (now) finish();
     const me = now = { photo, options, raf: 0, before: document.activeElement };
     root.hidden = false;
     root.classList.remove('shown');
-    const [r, g, b] = photo.rgb, tone = (k) => `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
-    ambient.style.background = `radial-gradient(130% 80% at 50% 42%, ${tone(0.5)}, ${tone(0.24)} 55%, ${tone(0.12)})`;
+    ambient.style.setProperty('--glow', photo.rgb.map(Math.round).join(' '));
     $('v-date').textContent = longDate(photo.date);
     $('v-text').textContent = photo.caption || '';
     caption.hidden = !photo.date && !photo.caption;
-    hint.textContent = options.hint || '';
     img.alt = photo.caption || (photo.date ? 'Photo from ' + longDate(photo.date) : 'Photo');
     img.src = photo.full;
     const ready = img.decode().catch(() => {});
