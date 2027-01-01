@@ -31,11 +31,12 @@ const Library = (() => {
     });
   }
 
-  // A stored record holds plain bytes; in memory a photo has addresses the page can show.
+  // A stored record holds plain bytes; in memory a photo has addresses the page can show. `mem` is for
+  // pictures made from it; a tile is a copy of its photo, but shares this object.
   function wake(rec) {
     const url = (bytes) => URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
     const { full, thumb, ...rest } = rec;
-    return { ...rest, full: url(full), thumb: url(thumb) };
+    return { ...rest, full: url(full), thumb: url(thumb), mem: {} };
   }
 
   const all = async () => (await store('readonly', (s) => s.getAll())).map(wake).sort(byDate);
@@ -48,7 +49,7 @@ const Library = (() => {
   }
 
   const get = (id) => store('readonly', (s) => s.get(id));
-  const remove = (id) => store('readwrite', (s) => s.delete(id));
+  const remove = (...ids) => store('readwrite', (s) => { for (const id of ids) s.delete(id); }); // all or none
   const clear = () => store('readwrite', (s) => s.clear());
 
   // Oldest first; photos without a date follow in the order they were added.

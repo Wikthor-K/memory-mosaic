@@ -1,5 +1,5 @@
-/* The camera view. It finds the mosaic by itself: the tiles float over the picture until the mosaic
-   is recognised, then fly onto it and vanish. From then on, moving closer to a tile lets its photo
+/* The camera view. It finds the mosaic by itself: the tiles rise from the main screen and float over the
+   picture until the mosaic is recognised, then fly onto it and vanish. From then on, moving closer to a tile lets its photo
    grow out of it, and moving back returns to the mosaic. */
 'use strict';
 /* global Vision, Viewer */
@@ -11,6 +11,7 @@ const Scan = (() => {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   const PIXELS = 85000;   // size of the picture that is analysed
+  const RISE = 900;       // ms a tile needs from the main screen into the air
   const FLY = 700;        // ms a floating tile needs to reach its place
   const FADE = 650;       // ms until it has vanished there
   const HOLD = 300;       // ms to rest on a tile before its photo opens
@@ -24,8 +25,9 @@ const Scan = (() => {
   /* ---------- camera ---------- */
 
   // Each layout is the same mosaic with a different number of columns, as { cols, rows, tiles }: another
-  // screen may show it upright or wide. The first one is what this screen shows.
-  async function open(...layouts) {
+  // screen may show it upright or wide. The first one is what this screen shows. from: where the tiles
+  // are on the main screen now, as a map from id to four corners.
+  async function open(layouts, from = new Map()) {
     if (run) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error(window.isSecureContext ? 'This browser cannot use the camera.' : 'The camera only works on the https:// address of this page.');
@@ -38,11 +40,11 @@ const Scan = (() => {
     const me = run = {
       first: grids[0], grid: grids[0], finder: new Vision.Finder(...grids),
       pieces: grids[0].tiles.map((tile) => ({
-        tile, row: tile.row, col: tile.col, t: 0, wait: Math.random() * 380, grow: 0, quad: null, frame: null,
+        tile, from: from.get(tile.id), row: tile.row, col: tile.col, t: 0, wait: Math.random() * 380, grow: 0, quad: null, frame: null,
         ox: Math.random() - 0.5, oy: Math.random() - 0.5, size: 0.34 + 0.28 * Math.random(),
         a: Math.random() * 7, b: Math.random() * 7, pace: 0.5 + 0.5 * Math.random(),
       })),
-      zoom: 1, pull: 1, last: performance.now(), looked: 0, cost: 8, fresh: false, seen: -1e9, since: performance.now(), strange: 0, others: 0,
+      zoom: 1, pull: 1, begun: performance.now(), live: 0, last: performance.now(), looked: 0, cost: 8, fresh: false, seen: -1e9, since: performance.now(), strange: 0, others: 0,
       target: null, rest: null, hold: 0, photo: null, leaving: 0, blocked: null, text: '',
     };
     root.hidden = false;
@@ -84,6 +86,8 @@ const Scan = (() => {
     if (run.stream) halt(run.stream);
     if (run.lock) run.lock.release().catch(() => {});
     run.stream = run.lock = null;
+    run.live = 0;
+    video.classList.remove('live');
     video.srcObject = null;
   }
 
@@ -139,6 +143,7 @@ const Scan = (() => {
     if (video.requestVideoFrameCallback && !me.fresh && pause < 160) return;
     me.fresh = false;
     me.looked = now;
+    if (!me.live) { me.live = now; video.classList.add('live'); } // the first picture: show it
     const k = Math.max(me.W / video.videoWidth, me.H / video.videoHeight) * me.zoom, cw = me.W / k, ch = me.H / k;
     const t = performance.now();
     eye.drawImage(video, (video.videoWidth - cw) / 2, (video.videoHeight - ch) / 2, cw, ch, 0, 0, w, h);
@@ -231,7 +236,7 @@ const Scan = (() => {
 
   function reveal(piece) {
     const me = run, home = () => (run === me && me.finder.locked ? piece.quad : null);
-    const whole = piece.grow > 0.5, dim = 0.55 * piece.grow;
+    const whole = piece.grow > 0.5 && !!piece.tile.mem.small, dim = 0.55 * piece.grow;
     me.photo = { piece, home, at: performance.now(), back: Math.min(limits().back, zoom() * 0.7) };
     me.hold = me.leaving = 0;
     tell('');
@@ -294,19 +299,27 @@ const Scan = (() => {
     for (const p of pieces.filter((q) => q.grow).sort((a, b) => a.grow - b.grow)) drawPhoto(p);
   }
 
+  // The same, but shortly after the start: on the way there from the main screen. up: 0 to 1
+  function rising(p, now) {
+    const to = floating(p, now), up = p.from && !calm.matches ? ease(clamp((now - run.begun - 0.5 * p.wait) / RISE)) : 1;
+    if (up === 1) return { ...to, up };
+    const quad = to.quad.map(([x, y], i) => [mix(p.from[i][0], x, up), mix(p.from[i][1], y, up)]);
+    return { quad, x: (quad[0][0] + quad[2][0]) / 2, y: (quad[0][1] + quad[2][1]) / 2, shine: to.shine * up, up };
+  }
+
   // The tiles, floating or on their way to the mosaic.
   function drawCloud(now) {
-    const { W, H, pieces, first: { cols } } = run;
-    const at = pieces.map((p) => floating(p, now)), go = pieces.map((p) => ease(clamp((p.t - p.wait) / FLY)));
+    const { W, H, pieces, live, first: { cols } } = run;
+    const at = pieces.map((p) => rising(p, now)), go = pieces.map((p) => ease(clamp((p.t - p.wait) / FLY)));
     const free = 1 - go.reduce((s, f) => s + f, 0) / go.length;
-    ctx.fillStyle = `rgba(8,8,10,${0.5 * free})`;
+    ctx.fillStyle = `rgba(20,7,5,${0.5 * free * (live ? clamp((now - live) / 800) : 0)})`; // the camera picture a little darker
     ctx.fillRect(0, 0, W, H);
     const place = new Map(pieces.map((p, i) => [p.row * cols + p.col, i]));
     ctx.lineWidth = 1;
     pieces.forEach((p, i) => {
       for (const j of [p.col + 1 < cols ? place.get(p.row * cols + p.col + 1) : undefined, place.get((p.row + 1) * cols + p.col)]) {
         if (j === undefined) continue;
-        const light = 0.28 * (1 - Math.max(go[i], go[j]));
+        const light = 0.28 * (1 - Math.max(go[i], go[j])) * Math.min(at[i].up, at[j].up);
         if (light < 0.01) continue;
         ctx.strokeStyle = `rgba(255,255,255,${light})`;
         ctx.beginPath(); ctx.moveTo(at[i].x, at[i].y); ctx.lineTo(at[j].x, at[j].y); ctx.stroke();
@@ -329,7 +342,7 @@ const Scan = (() => {
       ctx.globalAlpha = seen * mix(0.92, 1, f);
       ctx.fillStyle = p.tile.hex; ctx.fill();
       if (shine > 0.01) { ctx.fillStyle = `rgba(255,255,255,${shine})`; ctx.fill(); }
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.stroke();
+      ctx.strokeStyle = `rgba(255,255,255,${0.45 * at[i].up})`; ctx.stroke();
       ctx.globalAlpha = 1;
     });
   }
@@ -348,19 +361,19 @@ const Scan = (() => {
   }
 
   // The photo in ever finer pixels: 5, 10, 20, 40 across, then the picture itself.
-  function levels(tile) {
-    if (tile.levels) return tile.levels;
-    const { width, height } = tile.small, long = Math.max(width, height);
-    tile.levels = [tile.small];
+  function levels({ mem }) {
+    if (mem.levels || !mem.small) return mem.levels;
+    const { width, height } = mem.small, long = Math.max(width, height);
+    mem.levels = [mem.small];
     for (const n of [40, 20, 10, 5]) {
       const c = document.createElement('canvas');
       c.width = Math.max(2, Math.round(width * n / long)); c.height = Math.max(2, Math.round(height * n / long));
       const g = c.getContext('2d');
       g.imageSmoothingQuality = 'high';
-      g.drawImage(tile.levels[0], 0, 0, c.width, c.height);
-      tile.levels.unshift(c);
+      g.drawImage(mem.levels[0], 0, 0, c.width, c.height);
+      mem.levels.unshift(c);
     }
-    return tile.levels;
+    return mem.levels;
   }
 
   // A photo growing out of its tile: from the square of the tile to its own shape, a bit larger.
@@ -371,16 +384,19 @@ const Scan = (() => {
     const ax = [(q[1][0] - q[0][0] + q[2][0] - q[3][0]) / 2, (q[1][1] - q[0][1] + q[2][1] - q[3][1]) / 2];
     const ay = [(q[3][0] - q[0][0] + q[2][0] - q[1][0]) / 2, (q[3][1] - q[0][1] + q[2][1] - q[1][1]) / 2];
     const mx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, my = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
-    const list = levels(tile), step = grow * (list.length - 1), i = Math.min(list.length - 2, Math.floor(step));
-    ctx.save();
-    ctx.transform(ax[0], ax[1], ay[0], ay[1], mx - (ax[0] + ay[0]) / 2, my - (ax[1] + ay[1]) / 2);
-    ctx.globalAlpha = clamp(grow * 9);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(list[i], 0, 0, 1, 1);
-    ctx.globalAlpha *= clamp((step - i) * 1.6);
-    ctx.imageSmoothingEnabled = i === list.length - 2;
-    ctx.drawImage(list[i + 1], 0, 0, 1, 1);
-    ctx.restore();
+    const list = levels(tile);
+    if (list) {
+      const step = grow * (list.length - 1), i = Math.min(list.length - 2, Math.floor(step));
+      ctx.save();
+      ctx.transform(ax[0], ax[1], ay[0], ay[1], mx - (ax[0] + ay[0]) / 2, my - (ax[1] + ay[1]) / 2);
+      ctx.globalAlpha = clamp(grow * 9);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(list[i], 0, 0, 1, 1);
+      ctx.globalAlpha *= clamp((step - i) * 1.6);
+      ctx.imageSmoothingEnabled = i === list.length - 2;
+      ctx.drawImage(list[i + 1], 0, 0, 1, 1);
+      ctx.restore();
+    }
     trace(q);
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = `rgba(255,255,255,${0.85 * clamp(grow * 6)})`;
