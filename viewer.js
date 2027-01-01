@@ -1,6 +1,7 @@
 /* The photo view. The tile grows into a sheet of its own colour and the photo develops on it, like a
    print in a darkroom: first the shadows, then every grey, then the colours. Always the whole photo. */
 'use strict';
+/* global Library */
 
 const Viewer = (() => {
   const $ = (id) => document.getElementById(id);
@@ -52,20 +53,21 @@ const Viewer = (() => {
   }
 
   // photo: a tile { full, w, h, date, caption, nr, of, hex, rgb, mem }; quad: where it is on the screen now.
-  // options: { whole: the quad already shows the photo, home: () => quad to return to, onClose }
+  // options: { whole: the quad already shows the photo, home: () => quad to return to, onClose, note: a line
+  // of text instead of "Photo 3 of 17" }
   function open(photo, quad, options = {}) {
     if (now) finish();
     const me = now = { photo, options, runs: [], before: document.activeElement }, { small } = photo.mem, date = longDate(photo.date), since = performance.now();
     paper.style.background = photo.hex;
     print.style.color = ink(photo.rgb);
-    $('v-title').textContent = date || photo.caption || '';
-    $('v-text').textContent = [date && photo.caption, photo.nr && `Photo ${photo.nr} of ${photo.of}`].filter(Boolean).join('\n');
+    const lines = [date, photo.caption, options.note || (photo.nr && `Photo ${photo.nr} of ${photo.of}`)].filter(Boolean);
+    $('v-title').textContent = lines.shift() || '';
+    $('v-text').textContent = lines.join('\n');
     early.className = options.whole ? '' : 'grey';
     early.width = small ? small.naturalWidth : 1;
     early.height = small ? small.naturalHeight : 1;
     if (small) early.getContext('2d').drawImage(small, 0, 0);
-    img.alt = photo.alt || photo.caption || (date ? 'Photo from ' + date : 'Photo');
-    img.src = photo.full;
+    img.alt = photo.caption || (date ? 'Photo from ' + date : 'Photo');
     root.classList.add('wait'); // until the photo is ready to be shown
     root.hidden = false;
     arrange();
@@ -73,7 +75,12 @@ const Viewer = (() => {
     requestAnimationFrame(() => { if (now === me) root.classList.add('on'); });
 
     const moves = !calm.matches, colours = options.whole ? 380 : 880; // when the real photo appears
-    img.decode().then(() => {
+    Library.large(photo).then((address) => {
+      me.address = address;
+      if (now !== me) { tidy(me); return null; }
+      img.src = address;
+      return img.decode();
+    }).then(() => {
       if (now !== me || me.closing) return;
       root.classList.remove('wait');
       if (moves) run(img, [{ opacity: 0 }, { opacity: 1 }], Math.max(0, colours - (performance.now() - since)), options.whole ? 200 : 560, 'ease-in-out');
@@ -93,6 +100,9 @@ const Viewer = (() => {
     run(words, [{ opacity: 0 }, { opacity: 1 }], 960, 440);
   }
 
+  // Frees the memory of a photo that was read from storage.
+  const tidy = (was) => { if (was.address && was.address !== was.photo.full) URL.revokeObjectURL(was.address); };
+
   // Puts everything away at once.
   function finish() {
     const was = now;
@@ -103,6 +113,8 @@ const Viewer = (() => {
     root.hidden = true;
     root.classList.remove('on', 'wait');
     early.width = early.height = 0;
+    img.removeAttribute('src');
+    tidy(was);
     if (was.options.onClose) was.options.onClose();
     setTimeout(() => { if (!now && was.before && was.before.isConnected) was.before.focus({ preventScroll: true }); });
   }

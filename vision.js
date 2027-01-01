@@ -311,11 +311,11 @@
 
   class Finder {
     // Each grid: { cols, rows, colors } with colors[row * cols + col] = [r, g, b], or null where no tile
-    // is. Several grids are different layouts of the same tiles; `grid` is the one that was recognised.
+    // is. Several grids are other mosaics, or other layouts of the same tiles; `grid` is the one that was
+    // recognised.
     constructor(...grids) {
-      this.grids = grids;
+      this.grids = grids.map((g) => Object.assign(g, { count: g.colors.filter(Boolean).length }));
       this.grid = grids[0];
-      this.count = this.grid.colors.filter(Boolean).length;
       this.reset();
     }
 
@@ -459,7 +459,7 @@
 
     // Tries every way to lay the lattice over a known mosaic and scores the fit.
     identify(lat, grid) {
-      const { cols, rows, colors } = grid, [w, h] = this.size;
+      const { cols, rows, colors, count } = grid, [w, h] = this.size;
       const [i0, i1] = spread(lat.nodes, 'i'), [j0, j1] = spread(lat.nodes, 'j');
       const has = new Set(lat.nodes.map((n) => n.i + ',' + n.j));
       const pitch = this.pitch(lat.H, (i0 + i1 + 1) / 2, (j0 + j1 + 1) / 2);
@@ -489,12 +489,12 @@
       const best = tries[0], margin = tries[1] ? best.score - tries[1].score : best.score;
       const { inside, outside, missing, rho, blind } = best;
       // Measured on simulated pictures: the right mosaic scores above 0.7, a wrong one below 0.35.
-      const whole = !blind && rho >= 0.5 && inside >= 0.6 * this.count && outside <= 0.35 * inside;
+      const whole = !blind && rho >= 0.5 && inside >= 0.6 * count && outside <= 0.35 * inside;
       const part = !blind && rho >= 0.8 && inside >= 6 && outside <= 0.2 * inside && margin > 0.1 * inside;
       // colours unreadable (too bright): only a complete grid of exactly the right size will do
-      const shape = (blind || rho >= 0.4) && inside >= 0.9 * this.count && outside === 0 && missing <= 1;
+      const shape = (blind || rho >= 0.4) && inside >= 0.9 * count && outside === 0 && missing <= 1;
       best.ok = (whole || part || shape) && missing <= 0.45 * inside && margin > 0.4;
-      best.wrong = !best.ok && !blind && rho < 0.35 && inside >= 0.6 * this.count;
+      best.wrong = !best.ok && !blind && rho < 0.35 && inside >= 0.6 * count;
       return best;
     }
 

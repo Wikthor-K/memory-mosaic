@@ -1,12 +1,14 @@
 /* The tiles of the main screen. On the start screen they float, for the mosaic they fly together.
    They are always the same elements, so the eye can follow every single tile. */
 'use strict';
+/* global DemoSet */
 
 const Wall = (() => {
   const $ = (id) => document.getElementById(id);
   const home = $('home'), root = $('mosaic');
   const MOST = 240;  // largest tile, in px
   const FEW = 9;     // at least this many tiles float; hollow ones fill up if there are fewer photos
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let floating = true, cols = 1, rows = 1;
 
@@ -71,20 +73,24 @@ const Wall = (() => {
     el.type = 'button';
     el.spot = -1;
     el.style.setProperty('--pace', (16 + 14 * Math.random()).toFixed(1) + 's');
+    el.style.setProperty('--when', (9 * Math.random()).toFixed(1) + 's');
     el.append(document.createElement('i'));
+    el.firstChild.append(document.createElement('b')); // for its photo
     return el;
   }
 
   // Turns an element into a tile, or into a hollow one without tile. cell -1: only for the start screen.
   function dress(el, tile, cell, fresh) {
-    const was = el.tile ? el.tile.id : '';
+    const was = el.tile ? el.tile.id : '', photo = el.firstChild.firstChild;
+    if (!tile || tile.id !== was) { photo.getAnimations().forEach((a) => a.cancel()); photo.style.backgroundImage = ''; }
     el.tile = tile || null;
     el.cell = cell;
     el.className = 'tile' + (tile ? '' : ' ghost') + (cell < 0 ? ' extra' : '') + (fresh || (tile && tile.id === was && el.classList.contains('fresh')) ? ' fresh' : '');
     el.disabled = !tile;
+    // a hollow tile in a new mosaic lights up now and then, in one of the colours of the example
+    el.style.setProperty('--colour', tile ? tile.hex : DemoSet.photos[(cell + 24) % 24].palette.kmeans.hex);
     if (!tile) { el.removeAttribute('aria-label'); return el; }
-    el.style.setProperty('--colour', tile.hex);
-    el.setAttribute('aria-label', tile.alt || tile.caption || (tile.date ? 'Photo from ' + tile.date.slice(0, 10) : `Photo ${tile.nr}`));
+    el.setAttribute('aria-label', tile.caption || (tile.date ? 'Photo from ' + tile.date.slice(0, 10) : `Photo ${tile.nr}`));
     return el;
   }
 
@@ -110,6 +116,8 @@ const Wall = (() => {
     scatter(floating && before.length > 0);
     fit();
     orderLater();
+    const now = fresh && list.find((el) => el.tile && el.tile.id === fresh);
+    if (now) flash(now, { from: 1, duration: 1500 }); // first the photo, then its colour
   }
 
   // For the keyboard and for screen readers the tiles are in reading order. Moving an element would stop
@@ -132,7 +140,7 @@ const Wall = (() => {
     const rough = Math.min(MOST, w.width / (cols * 1.06 + 0.06), w.height / (rows * 1.06 + 0.06)), gap = Math.max(2, Math.round(rough * 0.055));
     const tile = Math.max(8, Math.floor(Math.min(MOST, (w.width - (cols + 1) * gap) / cols, (w.height - (rows + 1) * gap) / rows)));
     const wide = cols * tile + (cols + 1) * gap, high = rows * tile + (rows + 1) * gap;
-    const x = Math.round(w.left + (w.width - wide) / 2), y = Math.round(w.top + (w.height - high) * 0.42);
+    const x = Math.round(w.left + (w.width - wide) / 2), y = Math.round(w.top + (w.height - high) / 2);
     if (jump) root.classList.add('jump');
     for (const [name, v] of [['--tile', tile], ['--x', x], ['--y', y], ['--wide', wide], ['--high', high]]) home.style.setProperty(name, v + 'px');
     const list = places(c.width, c.height), most = Math.min(14, 340 / all.length);
@@ -171,8 +179,38 @@ const Wall = (() => {
   // All of them, by the id of the photo.
   const outlines = () => new Map([...root.children].filter((el) => el.tile).map((el) => [el.tile.id, corners(el)]));
 
+  /* ---------- photos in the tiles ---------- */
+
+  // Lets the photo of a tile show for a moment. from: how much of it can be seen right away, 0 to 1
+  function flash(el, { from = 0, delay = 0, duration = 1900 } = {}) {
+    const photo = el.firstChild.firstChild, { tile } = el;
+    if (!tile || calm.matches || photo.getAnimations().length) return;
+    photo.style.backgroundImage = `url("${tile.thumb}")`;
+    photo.style.backgroundPosition = tile.focus || '';
+    photo.animate([{ opacity: from }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { delay, duration, easing: 'ease-in-out' });
+  }
+
+  const filled = () => [...root.children].filter((el) => el.tile && el.cell >= 0);
+
+  // All of them one after the other, in a wave from corner to corner.
+  function wave() {
+    for (const el of filled()) flash(el, { delay: 95 * (el.cell % cols + Math.floor(el.cell / cols)), duration: 1700 });
+  }
+
+  // One tile by chance, but not the one with the photo `never`.
+  function wink(never) {
+    const list = filled().filter((el) => el.tile.id !== never);
+    if (list.length) flash(list[Math.floor(Math.random() * list.length)], { duration: 2400 });
+  }
+
+  // A mouse that moves over the mosaic leaves a trail of photos.
+  root.addEventListener('pointerover', (e) => {
+    const el = e.pointerType === 'mouse' && !floating && e.target.closest('.tile');
+    if (el) flash(el, { duration: 1500 });
+  });
+
   root.addEventListener('animationend', (e) => { if (e.animationName === 'land') e.target.parentElement.classList.remove('fresh'); });
   root.inert = true;
 
-  return { show, fit, fly, corners, outlines, get floating() { return floating; } };
+  return { show, fit, fly, wave, wink, corners, outlines, get floating() { return floating; } };
 })();

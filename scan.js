@@ -24,10 +24,18 @@ const Scan = (() => {
 
   /* ---------- camera ---------- */
 
-  // Each layout is the same mosaic with a different number of columns, as { cols, rows, tiles }: another
-  // screen may show it upright or wide. The first one is what this screen shows. from: where the tiles
-  // are on the main screen now, as a map from id to four corners.
-  async function open(layouts, from = new Map()) {
+  // A tile that floats over the camera picture. from: where it is on the main screen now.
+  const newPiece = (tile, from = null) => ({
+    tile, from, row: tile.row, col: tile.col, t: 0, wait: Math.random() * 380, grow: 0, quad: null, frame: null,
+    ox: Math.random() - 0.5, oy: Math.random() - 0.5, size: 0.34 + 0.28 * Math.random(),
+    a: Math.random() * 7, b: Math.random() * 7, pace: 0.5 + 0.5 * Math.random(),
+  });
+
+  // layouts: every mosaic the app knows, as { cols, rows, tiles }, each with several numbers of columns:
+  // another screen may show it upright or wide. The first one is what this screen shows. from: where its
+  // tiles are on the main screen now, as a map from id to four corners. prepare: gets the tiles of another
+  // mosaic when that one is recognised, to load their small pictures.
+  async function open(layouts, from = new Map(), prepare = () => {}) {
     if (run) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error(window.isSecureContext ? 'This browser cannot use the camera.' : 'The camera only works on the https:// address of this page.');
@@ -38,12 +46,8 @@ const Scan = (() => {
       return { cols, rows, tiles, colors };
     });
     const me = run = {
-      first: grids[0], grid: grids[0], finder: new Vision.Finder(...grids),
-      pieces: grids[0].tiles.map((tile) => ({
-        tile, from: from.get(tile.id), row: tile.row, col: tile.col, t: 0, wait: Math.random() * 380, grow: 0, quad: null, frame: null,
-        ox: Math.random() - 0.5, oy: Math.random() - 0.5, size: 0.34 + 0.28 * Math.random(),
-        a: Math.random() * 7, b: Math.random() * 7, pace: 0.5 + 0.5 * Math.random(),
-      })),
+      first: grids[0], grid: grids[0], finder: new Vision.Finder(...grids), prepare,
+      pieces: grids[0].tiles.map((tile) => newPiece(tile, from.get(tile.id))),
       zoom: 1, pull: 1, begun: performance.now(), live: 0, last: performance.now(), looked: 0, cost: 8, fresh: false, seen: -1e9, since: performance.now(), strange: 0, others: 0,
       target: null, rest: null, hold: 0, photo: null, leaving: 0, blocked: null, text: '',
     };
@@ -154,12 +158,19 @@ const Scan = (() => {
     if (locked) {
       if (now - me.seen > 1000) me.since = now;
       me.seen = now;
-      if (me.grid !== me.finder.grid) {
-        me.grid = me.finder.grid;
-        const place = new Map(me.grid.tiles.map((tile) => [tile.id, tile]));
-        for (const p of me.pieces) p.tile = place.get(p.tile.id);
-      }
+      if (me.grid !== me.finder.grid) change(me.finder.grid);
     }
+  }
+
+  // The mosaic in the camera picture is laid out differently from what was shown so far, or is another one.
+  function change(grid) {
+    const me = run, place = new Map(grid.tiles.map((tile) => [tile.id, tile]));
+    me.grid = grid;
+    if (place.has(me.pieces[0].tile.id)) { for (const p of me.pieces) p.tile = place.get(p.tile.id); return; }
+    me.first = grid;
+    me.target = me.blocked = null;
+    me.pieces = grid.tiles.map((tile, i) => (me.pieces[i] ? { ...me.pieces[i], tile, row: tile.row, col: tile.col, grow: 0 } : newPiece(tile)));
+    me.prepare(grid.tiles);
   }
 
   // Magnifies the camera picture as the phone comes closer, and works out where the tiles are on the screen.
@@ -262,7 +273,7 @@ const Scan = (() => {
       else if (me.blocked) tell('Move back to choose another tile');
       else if (z < near) tell('Move closer to a tile');
       else tell(me.target ? 'A little closer' : 'Point at a tile');
-    } else if (me.strange > 0.5) tell('The colours do not match. Is this the right mosaic?');
+    } else if (me.strange > 0.5) tell('This mosaic is not in your app');
     else if (now - Math.max(me.seen, me.since) > 10000) tell('Still looking. Step back until the whole mosaic is in view');
     else tell('Point your phone at the whole mosaic');
   }

@@ -5,6 +5,7 @@
 
 const Library = (() => {
   const MAX = 40;          // photos in one mosaic
+  const FIRST = '1';       // the mosaic of photos from a time when the app held only one
   const FULL = 1600;       // longest side kept for viewing, in pixels
   const THUMB = 320;       // longest side for the camera view and the photo list
 
@@ -31,26 +32,37 @@ const Library = (() => {
     });
   }
 
-  // A stored record holds plain bytes; in memory a photo has addresses the page can show. `mem` is for
-  // pictures made from it; a tile is a copy of its photo, but shares this object.
-  function wake(rec) {
-    const url = (bytes) => URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
-    const { full, thumb, ...rest } = rec;
-    return { ...rest, full: url(full), thumb: url(thumb), mem: {} };
+  const url = (bytes) => URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+
+  // A stored record holds plain bytes; in memory a photo has an address for its small picture. The large
+  // one stays in storage until somebody opens it (see `large`), or phones run out of memory. `mem` is for
+  // pictures made from it; a tile is a copy of its photo, but shares this object. `set` is the id of the
+  // mosaic it belongs to.
+  function wake({ full, thumb, ...rest }, keep = false) {
+    return { set: FIRST, ...rest, full: keep ? url(full) : '', thumb: url(thumb), mem: {} };
   }
 
-  const all = async () => (await store('readonly', (s) => s.getAll())).map(wake).sort(byDate);
+  async function all() {
+    const list = [];
+    await store('readonly', (s) => {
+      const r = s.openCursor(); // one by one, because of the large pictures
+      r.onsuccess = () => { if (r.result) { list.push(wake(r.result.value)); r.result.continue(); } };
+    });
+    return list.sort(byDate);
+  }
 
   // Saves a record and returns the photo. `saved` is false if the device refused to keep it.
   async function put(rec) {
     let saved = true;
     try { await store('readwrite', (s) => s.put(rec)); } catch (e) { console.warn('photo not saved', e); saved = false; }
-    return { photo: wake(rec), saved };
+    return { photo: wake(rec, !saved), saved };
   }
 
   const get = (id) => store('readonly', (s) => s.get(id));
   const remove = (...ids) => store('readwrite', (s) => { for (const id of ids) s.delete(id); }); // all or none
-  const clear = () => store('readwrite', (s) => s.clear());
+
+  // The address of the large picture of a photo.
+  const large = async (photo) => photo.full || url((await get(photo.id)).full);
 
   // Oldest first; photos without a date follow in the order they were added.
   function byDate(a, b) {
@@ -90,25 +102,25 @@ const Library = (() => {
   }
 
   let serial = 0;
-  async function fromImage(img, { name = '', date = '', caption = '' }) {
+  async function fromImage(img, { set, name = '', date = '', caption = '' }) {
     const full = scaled(img, FULL), thumb = scaled(full, THUMB), order = Date.now() * 1000 + (serial++ % 1000);
     const rec = {
-      id: 'p' + order, order, name, date, caption, w: full.width, h: full.height,
+      id: 'p' + order, order, set, name, date, caption, w: full.width, h: full.height,
       palette: palette(thumb), full: await bytes(full, 0.84), thumb: await bytes(thumb, 0.8),
     };
     full.width = thumb.width = 0; // phones run out of picture memory otherwise
     return rec;
   }
 
-  async function fromFile(file, date) {
-    const url = URL.createObjectURL(file);
+  async function fromFile(file, set, date) {
+    const address = URL.createObjectURL(file);
     let img = null;
     try {
-      img = await loadImage(url);
-      return await fromImage(img, { name: file.name, date });
+      img = await loadImage(address);
+      return await fromImage(img, { set, name: file.name, date });
     } finally {
       if (img) img.src = ''; // frees the memory of a full-size photo at once
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(address);
     }
   }
 
@@ -135,23 +147,5 @@ const Library = (() => {
     } catch (e) { return ''; } // read past the end: no camera data in this file
   }
 
-  /* ---------- moving to another device ---------- */
-
-  const toDataUrl = (buf) => new Promise((resolve) => {
-    const r = new FileReader();
-    r.onload = () => resolve(r.result);
-    r.readAsDataURL(new Blob([buf], { type: 'image/jpeg' }));
-  });
-
-  // One JSON file with everything in it. Written piece by piece: 40 photos are a lot of text.
-  async function pack(ids, settings) {
-    const parts = [`{"app":"memory-mosaic","version":2,"settings":${JSON.stringify(settings)},"photos":[`];
-    for (let i = 0; i < ids.length; i++) {
-      const { name, date, caption, full } = await get(ids[i]);
-      parts.push((i ? ',' : '') + JSON.stringify({ name, date, caption, src: await toDataUrl(full) }));
-    }
-    return new Blob([...parts, ']}'], { type: 'application/json' });
-  }
-
-  return { MAX, all, put, get, remove, clear, byDate, fromImage, fromFile, loadImage, isPicture, takenAt, pack };
+  return { MAX, FIRST, all, put, get, remove, large, byDate, fromImage, fromFile, loadImage, isPicture, takenAt };
 })();

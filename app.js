@@ -1,72 +1,119 @@
-/* The app: start screen and mosaic, creating a mosaic, and the sheets with photos and settings. */
+/* The app: start screen and mosaic, the example, creating mosaics, and the sheets. */
 'use strict';
 /* global Pipeline, DemoSet, Library, Wall, Viewer, Scan */
 
 const $ = (id) => document.getElementById(id);
 
 const PLAIN = { color: 'kmeans', arrangement: 'chrono', cols: 0 };
-const settings = { ...PLAIN };
-const demo = DemoSet.photos; // the example, shown while there are no own photos
-let own = [];                // the user's photos
-let mosaic = { tiles: [], cols: 1, rows: 1, wide: false };
-let busy = false;            // a mosaic is being made
+const demo = DemoSet.photos;
+
+let place = 'start';  // what the screen shows: 'start', 'mosaic' (the open one) or 'example'
+let photos = [];      // all photos of the user; `set` is the id of the mosaic a photo belongs to
+let current = '';     // the open mosaic, by its id. A new one exists only here until it has photos
+let own = [];         // the photos of the open mosaic
+let saved = {};       // the settings of every mosaic, by its id
+let mosaic = { tiles: [], cols: 1, rows: 1, wide: false }; // what the tiles show now
+let busy = false;     // tiles are being made
 
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 /* ---------- settings ---------- */
 
-function adopt(s) {
-  if (['kmeans', 'saturated', 'average'].includes(s.color)) settings.color = s.color;
-  if (['chrono', 'colorflow'].includes(s.arrangement)) settings.arrangement = s.arrangement;
-  settings.cols = [3, 4, 5, 6, 7, 8].includes(+s.cols) ? +s.cols : 0;
+function recall(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
 }
 
-function saveSettings() {
-  try { localStorage.setItem('mm.settings', JSON.stringify(settings)); } catch (e) { console.warn('settings not saved', e); }
+function remember(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { console.warn('not remembered', key, e); }
 }
 
-/* ---------- the mosaic ---------- */
+// The settings of a mosaic, or the normal ones where something is missing or wrong.
+function settingsOf(id) {
+  const s = (id && saved[id]) || {}, one = (value, ...allowed) => (allowed.includes(value) ? value : allowed[0]);
+  return { color: one(s.color, 'kmeans', 'saturated', 'average'), arrangement: one(s.arrangement, 'chrono', 'colorflow'), cols: one(+s.cols, 0, 3, 4, 5, 6, 7, 8) };
+}
+
+/* ---------- the user's mosaics ---------- */
+
+// All of them as lists of photos, the oldest first.
+function sets() {
+  const lists = new Map(), age = (list) => Math.min(...list.map((p) => p.order));
+  for (const p of photos) lists.set(p.set, [...(lists.get(p.set) || []), p]);
+  return [...lists.values()].sort((a, b) => age(a) - age(b));
+}
+
+function pick(id) {
+  current = id;
+  own = photos.filter((p) => p.set === id);
+  if (own.length) remember('mm.current', id);
+  preload(own);
+}
+
+// The one that was open last, otherwise the newest.
+function latest() {
+  const ids = sets().map((list) => list[0].set), last = recall('mm.current');
+  return ids.includes(last) ? last : ids.pop() || '';
+}
+
+// Replaces the list of all photos.
+function keep(list) {
+  photos = list.sort(Library.byDate);
+  own = photos.filter((p) => p.set === current);
+}
 
 // Loads the small pictures, which the camera view and the photo view need at once. Returns the photos
 // that can be read.
-async function preload(photos) {
-  await Promise.all(photos.map(async ({ mem, thumb }) => { mem.small = mem.small || await Library.loadImage(thumb).catch(() => null); }));
-  return photos.filter((p) => p.mem.small);
+async function preload(list) {
+  await Promise.all(list.map(async ({ mem, thumb }) => { mem.small = mem.small || await Library.loadImage(thumb).catch(() => null); }));
+  return list.filter((p) => p.mem.small);
 }
 
+/* ---------- on the screen ---------- */
+
 // The example looks the same on every device, or one could not scan it from another screen.
-function arrange(cols) {
-  const made = Pipeline.buildTiles(own.length ? own : demo, { ...(own.length ? settings : PLAIN), cols }), of = made.tiles.length;
+function arrange(list, cols) {
+  const made = Pipeline.buildTiles(list, { ...(list === demo ? PLAIN : settingsOf(list[0].set)), cols }), of = made.tiles.length;
   made.tiles.forEach((t, i) => { t.nr = i + 1; t.of = of; });
   return made;
 }
 
-// A laptop shows the mosaic wide, a phone upright, unless the number of columns was chosen.
+// A laptop shows a mosaic wide, a phone upright, unless the number of columns was chosen.
 function isWide() {
   const { width, height } = $('wall').getBoundingClientRect();
   return width > 1.1 * height;
 }
 
-const years = (photos) => {
-  const list = photos.filter((p) => p.date).map((p) => p.date.slice(0, 4)).sort(), first = list[0], last = list[list.length - 1];
+const years = (list) => {
+  const all = list.filter((p) => p.date).map((p) => p.date.slice(0, 4)).sort(), first = all[0], last = all[all.length - 1];
   return first ? `, ${first === last ? first : `${first}–${last}`}` : '';
 };
 
-// Puts the tiles on the screen, those of the example if there are no own photos.
+// The words above the mosaic.
+function say(title, status) {
+  if ($('title').textContent !== title && place !== 'start') $('title').animate([{ opacity: 0 }, { opacity: 1 }], 500);
+  $('title').textContent = title;
+  $('status').textContent = status;
+}
+
+// Puts the tiles on the screen: of the open mosaic, of the example, or hollow ones for a new mosaic.
 // fresh: id of a photo that was just read; expect: number of tiles there will be in the end.
 function render({ fresh = '', expect = 0 } = {}) {
-  const mine = own.length || expect, have = mine ? own.length : demo.length, n = Math.max(have, expect), wide = isWide();
-  const [cols, rows] = Pipeline.gridDims(n, mine ? settings.cols : 0, wide);
-  mosaic = { tiles: have ? arrange(cols).tiles : [], cols, rows, wide };
-  Wall.show(mosaic.tiles, cols, rows, n, fresh);
-  if (expect) return;
-  $('home').classList.toggle('empty', !own.length);
-  $('amount').textContent = plural(own.length, 'photo');
-  $('more').textContent = own.length ? 'Settings' : 'How it works';
-  $('status').textContent = own.length ? plural(own.length, 'photo') + years(own) : `Example mosaic, ${demo.length} pictures`;
-  // the still tile has the colour of a light tile of the mosaic, so that dark letters can be read on it
-  const light = own.length ? mosaic.tiles.filter((t) => t.lab[0] > 66).sort((a, b) => Math.hypot(b.lab[1], b.lab[2]) - Math.hypot(a.lab[1], a.lab[2]))[0] : null;
-  $('scan-open').style.setProperty('--colour', light ? light.hex : '#f6ccb3');
+  const sample = place === 'example' || (place === 'start' && !own.length), list = sample ? demo : own, { classList } = $('home');
+  const n = Math.max(list.length, expect), many = sets().length;
+  classList.toggle('empty', !photos.length);
+  classList.toggle('example', place === 'example');
+  classList.toggle('blank', !n);
+  classList.toggle('few', n < 9);
+  $('whose').textContent = many > 1 ? 'Your mosaics' : 'Your mosaic';
+  $('amount').textContent = many > 1 ? many : plural(own.length, 'photo');
+  if (place === 'example') ask();
+  else if (!n) say('New mosaic', `Choose 9 to ${Library.MAX} photos. Each one becomes a tile.`);
+  else if (!expect) say('Your mosaic', n < 9 ? `${plural(n, 'photo')}. Add ${9 - n} more to scan it.` : plural(n, 'photo') + years(own));
+
+  const wide = isWide(), [cols, rows] = Pipeline.gridDims(n || demo.length, sample ? 0 : settingsOf(current).cols, wide);
+  mosaic = { tiles: list.length ? arrange(list, cols).tiles : [], cols, rows, wide };
+  Wall.show(mosaic.tiles, cols, rows, n || demo.length, fresh);
+  fitted = space();
   if (!$('sheet').hidden) fillSheet();
 }
 
@@ -80,119 +127,134 @@ function resized() {
   if (mosaic.wide !== isWide() && !busy) render(); else Wall.fit(true);
 }
 
-// start: the tiles float above the menu. Otherwise they come together as the mosaic.
-function go(start) {
-  if (start === Wall.floating) return;
+// start: the tiles float above the menu. Otherwise they come together.
+function go(where) {
+  if (busy) return;
+  place = where;
+  if (where === 'start' && !own.length) pick(latest());
   $('toast').hidden = true;
-  if (!start && !own.length && !busy) preload(demo);
-  Wall.fly(start);
-  $(start ? (own.length ? 'to-mosaic' : 'to-example') : 'to-start').focus({ preventScroll: true });
+  render();
+  Wall.fly(where === 'start');
+  tease(true);
+  $(where !== 'start' ? 'to-start' : own.length ? 'to-mosaic' : 'to-example').focus({ preventScroll: true });
 }
 
-$('to-mosaic').addEventListener('click', () => go(false));
-$('to-example').addEventListener('click', () => go(false));
-$('to-start').addEventListener('click', () => go(true));
-$('cloud').addEventListener('click', () => { if (own.length) go(false); });
+function startNew() {
+  if (busy) return;
+  pick('m' + Date.now());
+  go('mosaic');
+}
+
+for (const id of ['create-first', 'create', 'create-own']) $(id).addEventListener('click', startNew);
+$('to-mosaic').addEventListener('click', () => { if (sets().length > 1) sheet('shelf'); else go('mosaic'); });
+$('to-example').addEventListener('click', () => go('example'));
+$('to-start').addEventListener('click', () => go('start'));
+$('cloud').addEventListener('click', () => go(own.length ? 'mosaic' : 'example'));
+
 $('mosaic').addEventListener('click', (e) => {
-  const el = e.target.closest('.tile');
-  if (el && el.tile) Viewer.open(el.tile, Wall.corners(el), { home: () => (el.isConnected ? Wall.corners(el) : null) });
+  const el = e.target.closest('.tile'), tile = el && el.tile;
+  if (tile) Viewer.open(tile, Wall.corners(el), { home: () => (el.isConnected ? Wall.corners(el) : null), ...(place === 'example' ? answer(tile) : {}) });
 });
+
+/* ---------- the example: a little game that makes people tap the tiles ---------- */
+
+let found = 0;     // how many of the photos have been found
+let teaser = 0;    // timer
+let touched = 0;   // when somebody last touched the example
+
+const wanted = () => DemoSet.ask[found];
+
+function ask() {
+  if (wanted()) say(`Find the ${wanted().name}`, 'Every colour hides a photo. Tap a tile.');
+  else say('You found them all', 'Now make a mosaic with your own photos.');
+  [...$('finds').children].forEach((el, i) => el.classList.toggle('on', i < found));
+}
+
+// What the photo view says about a photo of the example, and what happens after it.
+function answer(tile) {
+  const { id, name } = wanted() || {}, hit = tile.id === id;
+  return {
+    note: hit ? `You found ${name.endsWith('s') ? 'them' : 'it'}!` : name && `Keep looking for the ${name}.`,
+    onClose() { if (hit) { found++; ask(); } touched = performance.now(); tease(); },
+  };
+}
+
+// Photos show up in the tiles for a moment: first all of them in a wave, then now and then one. This ends
+// after a while, so that the example can be scanned from another screen.
+async function tease(begin = false) {
+  clearTimeout(teaser);
+  if (place !== 'example') return;
+  if (begin) { touched = performance.now(); await preload(demo); clearTimeout(teaser); }
+  teaser = setTimeout(() => {
+    if (place !== 'example' || performance.now() - touched > 20000) return;
+    if (begin) Wall.wave(); else if (!$('home').inert) Wall.wink(wanted() && wanted().id);
+    tease();
+  }, begin ? Math.max(0, 1900 - (performance.now() - touched)) : 2600);
+}
+
+$('mosaic').addEventListener('pointerdown', () => { if (place === 'example') { touched = performance.now(); tease(); } });
 
 /* ---------- creating a mosaic ---------- */
 
 const same = (a, b) => a.w === b.w && a.h === b.h && JSON.stringify(a.palette) === JSON.stringify(b.palette);
 
-// Turns pictures into tiles one by one, in front of the user's eyes: hollow tiles fly together and get
-// their colours. list: [{ make: () => Promise of a record }]; anew: the photos in the app make room.
-async function build(list, anew = false) {
-  const result = { double: 0, bad: 0, unsaved: 0 }, old = anew ? own : [];
-  if (anew) { leave(old); own = []; }
-  const expect = own.length + list.length;
+// Turns pictures into tiles one by one, in front of the user's eyes: hollow tiles get their colours.
+// list: functions that return a promise of a record for the open mosaic.
+async function build(list) {
+  const result = { double: 0, bad: 0, unsaved: 0 }, expect = own.length + list.length;
   $('toast').hidden = true; // with an "Undo" that would no longer fit
   busy = true;
+  place = 'mosaic';
   document.body.classList.add('busy');
   $('status').textContent = 'Making tiles';
   render({ expect });
-  go(false);
+  Wall.fly(false);
   for (let i = 0; i < list.length; i++) {
     $('status').textContent = `Making tiles: ${i + 1} of ${list.length}`;
     try {
-      const rec = await list[i].make();
+      const rec = await list[i]();
       if (own.some((p) => same(p, rec))) { result.double++; continue; }
-      const { photo, saved } = await Library.put(rec);
-      if (!saved) result.unsaved++;
+      const { photo, saved: stays } = await Library.put(rec);
+      if (!stays) result.unsaved++;
       photo.mem.small = await Library.loadImage(photo.thumb);
-      own = [...own, photo].sort(Library.byDate);
+      keep([...photos, photo]);
       render({ fresh: photo.id, expect });
     } catch (e) { console.warn('photo skipped', e); result.bad++; }
   }
-  if (anew && !own.length) own = old; // nothing could be read: everything stays as it was
-  else if (anew) await Library.remove(...old.map((p) => p.id)).catch((e) => console.warn('not removed', e));
-  leave([]);
   busy = false;
   document.body.classList.remove('busy');
+  if (own.length) remember('mm.current', current);
   render();
-  if (!own.length) go(true);
   if (own.length && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   return result;
 }
 
-// Remembers which photos make room for new ones, in case the app is closed before that is finished.
-function leave(photos) {
-  try {
-    if (photos.length) localStorage.setItem('mm.leaving', JSON.stringify(photos.map((p) => p.id)));
-    else localStorage.removeItem('mm.leaving');
-  } catch (e) { /* then an unfinished mosaic is mixed with the old one */ }
-}
-
-// After such an interruption the old mosaic comes back, as if nothing had happened.
-async function recover(photos) {
-  let old = [];
-  try { old = JSON.parse(localStorage.getItem('mm.leaving')) || []; } catch (e) { /* nothing was interrupted */ }
-  if (!photos.some((p) => old.includes(p.id))) { leave([]); return photos; }
-  await Library.remove(...photos.filter((p) => !old.includes(p.id)).map((p) => p.id));
-  leave([]);
-  return photos.filter((p) => old.includes(p.id));
-}
-
-async function create(files, anew) {
-  const pictures = files.filter(Library.isPicture), chosen = pictures.slice(0, Library.MAX - (anew ? 0 : own.length));
+async function create(files) {
+  const pictures = files.filter(Library.isPicture), chosen = pictures.slice(0, Library.MAX - own.length), before = own.length;
   if (busy) return;
   sheet('');
   if (!chosen.length) { toast('No photos in that selection.'); return; }
-  const before = anew ? 0 : own.length, dated = await Promise.all(chosen.map(async (file, order) => ({ file, order, date: await Library.takenAt(file) })));
-  const { double, bad, unsaved } = await build(dated.sort(Library.byDate).map(({ file, date }) => ({ make: () => Library.fromFile(file, date) })), anew);
+  const dated = await Promise.all(chosen.map(async (file, order) => ({ file, order, date: await Library.takenAt(file) })));
+  const { double, bad, unsaved } = await build(dated.sort(Library.byDate).map(({ file, date }) => () => Library.fromFile(file, current, date)));
   const left = pictures.length - chosen.length, notes = [];
   if (left) notes.push(`A mosaic holds ${Library.MAX} photos, so ${left} ${left === 1 ? 'was' : 'were'} left out.`);
   if (double) notes.push(`${plural(double, 'photo was', 'photos were')} already in the mosaic.`);
   if (bad) notes.push(`${plural(bad, 'file')} could not be read.`);
   if (unsaved) notes.push('This browser does not keep photos: they are gone when you close the page.');
   if (notes.length) toast(notes.join(' '));
-  else if (before < 9 && own.length >= 9) toast('Your mosaic is ready. To scan it, print it or show it on another screen.', 'Save picture', savePicture);
+  else if (before < 9 && own.length >= 9) toast('Ready to scan. Print it or show it on another screen.', 'Save picture', savePicture);
 }
 
-for (const [id, anew] of [['files', false], ['files-new', true], ['files-add', false], ['files-more', false]]) {
+for (const id of ['files', 'files-more']) {
   $(id).addEventListener('change', (e) => {
     const files = [...e.target.files]; // a copy, because the next line empties the original list
     e.target.value = '';
-    if (files.length) create(files, anew);
+    if (files.length) create(files);
   });
-}
-
-// There is a mosaic already: start a new one or add to it?
-$('create').addEventListener('click', () => {
-  const room = Library.MAX - own.length;
-  $('new-note').textContent = `The ${plural(own.length, 'photo')} of this mosaic ${own.length === 1 ? 'leaves' : 'leave'} the app. Your photo library stays as it is.`;
-  $('add-note').textContent = room ? `There is room for ${room} more.` : `It is full, with ${own.length} photos.`;
-  sheet('choice');
-});
-
-// Full: show the photos instead, so that some can be removed.
-for (const id of ['files-add', 'files-more']) {
+  // full: show the photos instead, so that some can be removed
   $(id).parentElement.addEventListener('click', (e) => {
     if (own.length < Library.MAX) return;
     e.preventDefault();
-    go(false);
     sheet('sheet', true);
     toast(`Your mosaic is full (${Library.MAX} photos). Remove some to add others.`);
   });
@@ -200,7 +262,7 @@ for (const id of ['files-add', 'files-more']) {
 
 /* ---------- sheets ---------- */
 
-const sheets = ['choice', 'sheet', 'about'];
+const sheets = ['shelf', 'sheet', 'about'];
 let opener = null;    // the button that opened the sheet
 let spread = false;   // are all photos laid out, or do they lie in a pile?
 
@@ -210,12 +272,9 @@ function sheet(name, all = false) {
   if (!name && !open) return;
   if (!open) opener = document.activeElement;
   if (name) $('toast').hidden = true;
-  if (name === 'sheet') { spread = all; fillSheet(); }
-  if (name === 'about') {
-    $('about-title').textContent = $('more').textContent;
-    $('export').hidden = $('clear').hidden = !own.length;
-  }
   for (const id of sheets) $(id).hidden = id !== name;
+  if (name === 'shelf') fillShelf();
+  if (name === 'sheet') { spread = all; fillSheet(); }
   if (name) $(name).firstElementChild.scrollTop = 0;
   // a moment later, when the main screen is no longer inert (see "views on top of each other")
   setTimeout(() => { const to = name ? $(name).querySelector('.close') : opener; if (to && to.isConnected) to.focus({ preventScroll: true }); });
@@ -227,6 +286,28 @@ for (const id of sheets) {
 }
 $('edit').addEventListener('click', () => sheet('sheet'));
 $('more').addEventListener('click', () => sheet('about'));
+$('try').addEventListener('click', () => { sheet(''); go('example'); });
+
+// A tiny picture of a mosaic.
+function sketch(svg, { tiles, cols, rows }) {
+  svg.setAttribute('viewBox', `0 0 ${cols} ${rows}`);
+  svg.innerHTML = tiles.map((t) => `<rect x="${t.col + 0.05}" y="${t.row + 0.05}" width="0.9" height="0.9" fill="${t.hex}"/>`).join('');
+}
+
+// All mosaics of the user, the newest first.
+function fillShelf() {
+  $('minis').replaceChildren(...sets().reverse().map((list) => {
+    const li = document.createElement('li'), text = document.createElement('span'), when = document.createElement('small');
+    li.innerHTML = '<button type="button"><svg aria-hidden="true"></svg></button>';
+    sketch(li.querySelector('svg'), arrange(list, Pipeline.gridDims(list.length, settingsOf(list[0].set).cols)[0]));
+    text.textContent = plural(list.length, 'photo');
+    when.textContent = years(list).slice(2);
+    text.append(when);
+    li.firstChild.append(text);
+    li.firstChild.addEventListener('click', () => { sheet(''); pick(list[0].set); go('mosaic'); });
+    return li;
+  }));
+}
 
 // When things in the sheet move, the second half of a double tap would hit what is there now.
 let quiet = 0;
@@ -234,12 +315,14 @@ const settle = () => { quiet = performance.now() + 400; };
 $('sheet').addEventListener('click', (e) => { if (performance.now() < quiet) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 function fillSheet() {
+  const settings = settingsOf(current);
   $('count').textContent = `${own.length} of ${Library.MAX}`;
   $('thumbs').replaceChildren(...own.map((p, i) => {
     const li = document.createElement('li'), img = document.createElement('img'), b = document.createElement('button');
     img.src = p.thumb;
     img.alt = p.caption || (p.date ? 'Photo from ' + p.date.slice(0, 10) : 'Photo');
     b.type = 'button';
+    b.innerHTML = '<svg aria-hidden="true"><use href="#i-close"/></svg>';
     b.setAttribute('aria-label', 'Remove: ' + img.alt);
     b.addEventListener('click', () => removePhoto(p));
     li.style.zIndex = own.length - i; // in the pile, the first one lies on top
@@ -247,8 +330,13 @@ function fillSheet() {
     return li;
   }));
   pile();
-  for (const name of ['color', 'arrangement']) document.querySelector(`input[name="${name}"][value="${settings[name]}"]`).checked = true;
-  $('cols').value = settings.cols;
+  for (const input of document.querySelectorAll('fieldset input')) {
+    input.checked = input.value === String(settings[input.name]);
+    // what it would look like, with a few of the photos
+    const svg = input.parentElement.querySelector('svg'), most = input.name === 'color' ? 4 : 8, step = Math.max(1, own.length / (2 * most));
+    const few = own.filter((_, i) => Math.floor(i / step) !== Math.floor((i - 1) / step)).slice(0, 2 * most);
+    if (svg && few.length) sketch(svg, Pipeline.buildTiles(few, { ...settings, arrangement: 'chrono', [input.name]: input.value, cols: Math.min(most, few.length) }));
+  }
 }
 
 // More than four photos lie in a pile until it is tapped.
@@ -258,7 +346,7 @@ function pile() {
   $('thumbs').dataset.more = n > 5 ? `+${n - 5}` : '';
   $('all').hidden = !many;
   $('all').setAttribute('aria-expanded', !piled);
-  $('all').firstElementChild.textContent = piled ? `Show all ${n} photos` : 'Show fewer';
+  $('all').firstElementChild.textContent = piled ? `Show all ${n}` : 'Show fewer';
 }
 
 // Lays all photos out, or piles them up again. Each one glides from its old place to the new one.
@@ -286,40 +374,49 @@ function lay(all) {
   });
 }
 
+// Removes photos from the app. The records stay in memory for a moment, for "Undo".
+async function remove(list, text, undone) {
+  const recs = await Promise.all(list.map((p) => Library.get(p.id).catch(() => null)));
+  keep(photos.filter((p) => !list.includes(p)));
+  return {
+    async finish() {
+      await Library.remove(...list.map((p) => p.id)).catch((e) => console.warn('not removed', e));
+      toast(text, 'Undo', async () => {
+        for (const rec of recs) if (rec) await Library.put(rec);
+        keep([...photos, ...list]);
+        undone();
+      });
+    },
+  };
+}
+
 async function removePhoto(photo) {
   settle();
-  const rec = await Library.get(photo.id).catch(() => null);
-  own = own.filter((p) => p !== photo);
+  const { finish } = await remove([photo], 'Photo removed', () => { pick(photo.set); render(); });
   render();
-  if (!own.length) { sheet(''); go(true); }
+  if (!own.length) sheet('');
   settle();
-  await Library.remove(photo.id).catch((e) => console.warn('not removed', e));
-  toast('Photo removed', 'Undo', async () => {
-    if (rec) await Library.put(rec);
-    own = [...own, photo].sort(Library.byDate);
+  await finish();
+}
+
+$('delete').addEventListener('click', async () => {
+  const id = current, { finish } = await remove(own, 'Mosaic deleted', () => { pick(id); go('mosaic'); });
+  sheet('');
+  go('start');
+  await finish();
+});
+
+for (const input of document.querySelectorAll('fieldset input')) {
+  input.addEventListener('change', () => {
+    saved[current] = { ...settingsOf(current), [input.name]: input.name === 'cols' ? +input.value : input.value };
+    remember('mm.mosaics', saved);
     render();
   });
 }
-
-async function removeAll() {
-  own = [];
-  await Library.clear().catch((e) => console.warn('not removed', e));
-}
-
-for (const input of document.querySelectorAll('fieldset input')) {
-  input.addEventListener('change', () => { settings[input.name] = input.value; saveSettings(); render(); });
-}
-$('cols').addEventListener('change', (e) => { settings.cols = +e.target.value; saveSettings(); render(); });
 $('all').addEventListener('click', () => lay(!spread));
 $('thumbs').addEventListener('click', () => { if ($('thumbs').classList.contains('pile')) lay(true); });
-$('clear').addEventListener('click', async () => {
-  if (!window.confirm(`Remove all ${own.length} photos from the app? The originals stay in your photo library.`)) return;
-  await removeAll();
-  sheet('');
-  render();
-});
 
-/* ---------- picture and file ---------- */
+/* ---------- the mosaic as a picture ---------- */
 
 // On a phone through the share menu (save, AirDrop, mail), on a computer as a download.
 async function hand(blob, name) {
@@ -328,7 +425,7 @@ async function hand(blob, name) {
     try { await navigator.share({ files: [file] }); return; } catch (e) {
       if (e.name === 'AbortError') return;
       // preparing the file took so long that the phone wants another tap
-      if (e.name === 'NotAllowedError') { toast('The file is ready.', 'Save', () => hand(blob, name)); return; }
+      if (e.name === 'NotAllowedError') { toast('The picture is ready.', 'Save', () => hand(blob, name)); return; }
     }
   }
   const a = document.createElement('a');
@@ -338,7 +435,7 @@ async function hand(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
-// The mosaic as a flat picture, to print it or to show it on another screen and scan it there.
+// Flat colours and black gaps, to print it or to show it on another screen and scan it there.
 function picture() {
   const { tiles, cols, rows } = mosaic, tile = Math.floor(2400 / (Math.max(cols, rows) * 1.06)), gap = Math.round(tile * 0.055);
   const c = document.createElement('canvas'), g = c.getContext('2d');
@@ -350,26 +447,6 @@ function picture() {
 
 const savePicture = async () => hand(await picture(), 'memory-mosaic.png');
 $('save-picture').addEventListener('click', savePicture);
-$('export').addEventListener('click', async () => hand(await Library.pack(own.map((p) => p.id), settings), 'memory-mosaic.json'));
-
-$('import').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file || busy) return;
-  let data = null;
-  try { data = JSON.parse(await file.text()); } catch (err) { /* handled below */ }
-  const photos = data && Array.isArray(data.photos) ? data.photos.filter((p) => p && /^data:image\//.test(p.src)).slice(0, Library.MAX) : [];
-  if (!photos.length) { toast('That file does not come from Memory Mosaic.'); return; }
-  if (own.length && !window.confirm(`Replace the ${plural(own.length, 'photo')} in the app with the ${photos.length} from the file?`)) return;
-  sheet('');
-  adopt(data.settings || {});
-  saveSettings();
-  const text = (v) => (typeof v === 'string' ? v : '');
-  const { bad } = await build(photos.map((p) => ({
-    make: async () => Library.fromImage(await Library.loadImage(p.src), { name: text(p.name), date: text(p.date), caption: text(p.caption) }),
-  })), true);
-  if (bad) toast(`${plural(bad, 'photo')} in the file could not be read.`);
-});
 
 /* ---------- messages ---------- */
 
@@ -386,14 +463,21 @@ function toast(text, action = '', work = null) {
 
 /* ---------- views on top of each other ---------- */
 
-$('scan-open').addEventListener('click', () => {
-  const n = mosaic.tiles.length;
+// Scan knows all mosaics of the user and the example. The one on the screen comes first.
+function scan() {
+  const first = place === 'example' ? demo : own, others = sets().reverse().filter((list) => first === demo || list[0].set !== current);
+  const known = [first, ...others, ...(first === demo ? [] : [demo])].filter((list) => list.length >= 9);
   $('toast').hidden = true;
-  if (n < 9) { toast(`Scan needs at least 9 photos. Add ${9 - n} more.`); return; }
-  // the mosaic in front of the camera may be on another screen, turned the other way
-  const columns = new Set([mosaic.cols, Pipeline.gridDims(n)[0], Pipeline.gridDims(n, 0, true)[0]]);
-  Scan.open([...columns].map(arrange), Wall.outlines()).catch((e) => toast(e.message));
-});
+  if (first.length < 9 && (place === 'mosaic' || known[0] === demo)) { toast(`Scan needs at least 9 photos. Add ${9 - own.length} more.`); return; }
+  const layouts = known.flatMap((list) => {
+    const n = list.length, chosen = list === demo ? 0 : settingsOf(list[0].set).cols;
+    // the mosaic in front of the camera may be on another screen, turned the other way
+    const columns = new Set([Pipeline.gridDims(n, chosen, isWide())[0], Pipeline.gridDims(n)[0], Pipeline.gridDims(n, 0, true)[0]]);
+    return [...columns].map((cols) => arrange(list, cols));
+  });
+  Scan.open(layouts, Wall.outlines(), preload).catch((e) => toast(e.message));
+}
+for (const id of ['scan-first', 'scan-open']) $(id).addEventListener('click', scan);
 
 // What lies underneath an open view must not be reachable by keyboard or screen reader.
 const layers = [...sheets, 'scan', 'viewer'].map($);
@@ -412,31 +496,33 @@ document.addEventListener('keydown', (e) => {
   if (Viewer.isOpen) Viewer.back();
   else if (Scan.isOpen) Scan.close();
   else if (sheets.some((id) => !$(id).hidden)) sheet('');
-  else if (!busy) go(true);
+  else if (!busy && place !== 'start') go('start');
 });
 
 /* ---------- start ---------- */
 
 // Photos from the first version of the app, which kept them in a much smaller storage.
 async function moveOldPhotos() {
-  let old = null;
-  try { old = JSON.parse(localStorage.getItem('mm.photos')); } catch (e) { /* nothing usable */ }
+  const old = recall('mm.photos');
   if (!Array.isArray(old) || !old.length) return;
-  const { bad, unsaved } = await build(old.slice(0, Library.MAX - own.length).map((p) => ({
-    make: async () => Library.fromImage(await Library.loadImage(p.src), { name: p.name || '', date: p.date || '', caption: p.caption || '' }),
-  })));
+  pick(Library.FIRST);
+  const { bad, unsaved } = await build(old.slice(0, Library.MAX - own.length).map((p) => async () =>
+    Library.fromImage(await Library.loadImage(p.src), { set: current, name: p.name || '', date: p.date || '', caption: p.caption || '' })));
   if (!bad && !unsaved) localStorage.removeItem('mm.photos');
 }
 
 (async function start() {
-  try { adopt(JSON.parse(localStorage.getItem('mm.settings')) || {}); } catch (e) { /* first visit */ }
-  try { own = await recover(await Library.all()); } catch (e) { console.warn('stored photos not available', e); }
+  saved = recall('mm.mosaics') || { [Library.FIRST]: recall('mm.settings') };
+  sketch(document.querySelector('.laptop svg'), { ...arrange(demo.slice(0, 15), 5), rows: 3 });
+  sketch(document.querySelector('.poster svg'), { ...arrange(demo.slice(4), 5), rows: 4 });
+  $('finds').append(...DemoSet.ask.map((p) => { const el = document.createElement('i'); el.style.setProperty('--colour', p.palette.kmeans.hex); return el; }));
+  try { keep(await Library.all()); } catch (e) { console.warn('stored photos not available', e); }
+  pick(latest());
   render();
-  fitted = space();
   const watch = new ResizeObserver(resized);
   for (const id of ['home', 'wall', 'cloud']) watch.observe($(id));
   requestAnimationFrame(() => $('home').classList.remove('waking'));
   const good = await preload(own);
-  if (good.length < own.length && !busy) { own = good; render(); } // without damaged ones
+  if (good.length < own.length && !busy) { keep(photos.filter((p) => p.set !== current || good.includes(p))); render(); } // without damaged ones
   await moveOldPhotos();
 })();

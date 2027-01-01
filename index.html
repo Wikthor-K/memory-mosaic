@@ -12,107 +12,145 @@
   <link rel="preload" href="fonts/avara.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/absans.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Raise ?v= everywhere in this file with every release, or phones keep old files for a while. -->
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
-  <!-- One screen with two views, set by its class: "start" (the tiles float, the menu) and "mosaic".
-       "empty": no own photos yet. "waking": still looking for stored photos. -->
+  <svg hidden aria-hidden="true">
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4M11 5l-7 7 7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 7h9.4M18.6 7H20M4 17h1.4M10.6 17H20"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol>
+    <symbol id="i-photos" viewBox="0 0 24 24"><path d="M20.5 12v6a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3H13M19 2.5v7M15.5 6h7M4 18l4.7-5 3.8 3.8 2.3-2.3 4.7 4.7"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24">
+      <path d="M2.3 7.5V5.3a3 3 0 0 1 3-3h2.2M16.5 2.3h2.2a3 3 0 0 1 3 3v2.2M21.7 16.5v2.2a3 3 0 0 1-3 3h-2.2M7.5 21.7H5.3a3 3 0 0 1-3-3v-2.2"/>
+      <g stroke="none"><path fill="#f39824" d="M6.7 6.7h4.8v4.8H6.7z"/><path fill="#db52b2" d="M12.5 6.7h4.8v4.8h-4.8z"/><path fill="#36a4d1" d="M6.7 12.5h4.8v4.8H6.7z"/><path fill="#5fc33b" d="M12.5 12.5h4.8v4.8h-4.8z"/></g>
+    </symbol>
+    <symbol id="i-create" viewBox="0 0 24 24">
+      <g stroke="none"><path fill="#f39824" d="M3 3h8.3v8.3H3z"/><path fill="#db52b2" d="M12.7 3H21v8.3h-8.3z"/><path fill="#36a4d1" d="M3 12.7h8.3V21H3z"/></g>
+      <path d="M16.9 13.3v7.2M13.3 16.9h7.2"/>
+    </symbol>
+  </svg>
+
+  <!-- One screen with two views, set by its class: "start" (the tiles float above the menu) and "mosaic".
+       "empty": no own photos yet. "blank": a new mosaic without photos. "few": too few to scan it.
+       "example": the example is shown. "waking": still looking for stored photos. -->
   <main id="home" class="start empty waking">
-    <div id="wall"></div>
-    <div id="cloud"></div>
     <div id="board"></div>
     <div id="mosaic" role="group" aria-label="Mosaic"></div>
 
-    <h1>Memory<br>Mosaic</h1>
-    <button id="scan-open" class="still" type="button">Scan</button>
-    <label id="create-first" class="still">Create<br>mosaic<input id="files" type="file" accept="image/*" multiple></label>
-    <nav id="menu" aria-label="Menu">
-      <button id="to-mosaic" type="button">Mosaic<small id="amount"></small></button>
-      <button id="create" type="button">Create mosaic</button>
-      <button id="to-example" type="button">See an<br>example</button>
-      <button id="more" type="button"></button>
-    </nav>
+    <div id="front">
+      <div id="cloud"></div>
+      <h1>Memory<br>Mosaic</h1>
+      <nav id="menu" aria-label="Menu">
+        <button id="scan-first" class="pill" type="button"><svg aria-hidden="true"><use href="#i-scan"/></svg><span>Scan</span></button>
+        <button id="create-first" class="pill" type="button"><svg aria-hidden="true"><use href="#i-create"/></svg><span>Create mosaic</span></button>
+        <button id="to-mosaic" type="button"><span id="whose">Your mosaic</span> <small id="amount"></small></button>
+        <button id="create" type="button">Create mosaic</button>
+        <button id="to-example" type="button">See an example</button>
+        <button id="more" type="button">How it works</button>
+        <p>Your photos stay on this device</p>
+      </nav>
+    </div>
 
-    <p id="status" role="status"></p>
-    <button id="to-start" class="round back" type="button" aria-label="Back">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>
-    </button>
-    <button id="edit" type="button">Edit</button>
+    <div id="view">
+      <header id="head">
+        <button id="to-start" class="round" type="button" aria-label="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+        <button id="edit" class="chip" type="button"><svg aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span></button>
+        <div id="finds" aria-hidden="true"></div>
+        <div id="words"><h2 id="title"></h2><p id="status" role="status"></p></div>
+      </header>
+      <div id="wall"></div>
+      <div id="bar">
+        <label id="add" class="pill"><svg aria-hidden="true"><use href="#i-photos"/></svg><span>Add photos</span><input id="files" type="file" accept="image/*" multiple></label>
+        <button id="create-own" class="pill" type="button"><svg aria-hidden="true"><use href="#i-create"/></svg><span>Create mosaic</span></button>
+        <button id="scan-open" class="pill" type="button"><svg aria-hidden="true"><use href="#i-scan"/></svg><span>Scan</span></button>
+      </div>
+      <!-- the hollow mosaic can be tapped as well -->
+      <label id="blank" for="files"></label>
+    </div>
   </main>
 
-  <section id="choice" class="sheet" role="dialog" aria-modal="true" aria-labelledby="choice-title" hidden>
+  <section id="shelf" class="sheet" role="dialog" aria-modal="true" aria-labelledby="shelf-title" hidden>
     <div class="panel">
       <div class="top">
-        <h2 id="choice-title">Create mosaic</h2>
-        <button class="round close" type="button" aria-label="Close">&times;</button>
+        <h2 id="shelf-title">Your mosaics</h2>
+        <button class="round close" type="button" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <label class="option"><b>Start a new one</b><span id="new-note"></span><input id="files-new" type="file" accept="image/*" multiple></label>
-      <label class="option"><b>Add photos to this one</b><span id="add-note"></span><input id="files-add" type="file" accept="image/*" multiple></label>
+      <ul id="minis"></ul>
     </div>
   </section>
 
   <section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
     <div class="panel">
       <div class="top">
-        <div><h2 id="sheet-title">Your photos</h2><p id="count"></p></div>
-        <button class="round close" type="button" aria-label="Close">&times;</button>
-      </div>
-      <ul id="thumbs"></ul>
-      <div class="pair">
-        <button id="all" type="button" aria-controls="thumbs">
-          <span></span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-        </button>
-        <label id="add">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          Add photos<input id="files-more" type="file" accept="image/*" multiple>
-        </label>
+        <h2 id="sheet-title">Edit</h2>
+        <button class="round close" type="button" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
 
-      <fieldset>
+      <h3>Photos <small id="count"></small></h3>
+      <ul id="thumbs"></ul>
+      <div class="pair">
+        <button id="all" class="chip" type="button" aria-controls="thumbs"><span></span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+        <label id="add-more" class="chip"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add photos</span><input id="files-more" type="file" accept="image/*" multiple></label>
+      </div>
+
+      <fieldset class="looks">
         <legend>Tile colour</legend>
         <div>
-          <label><input type="radio" name="color" value="kmeans"><span>Main colour</span></label>
-          <label><input type="radio" name="color" value="saturated"><span>Most vivid</span></label>
-          <label><input type="radio" name="color" value="average"><span>Average</span></label>
+          <label><input type="radio" name="color" value="kmeans"><span><svg aria-hidden="true"></svg>Main colour</span></label>
+          <label><input type="radio" name="color" value="saturated"><span><svg aria-hidden="true"></svg>Most vivid</span></label>
+          <label><input type="radio" name="color" value="average"><span><svg aria-hidden="true"></svg>Average</span></label>
         </div>
       </fieldset>
-      <fieldset>
-        <legend>Order of the tiles</legend>
+      <fieldset class="looks">
+        <legend>Order</legend>
         <div>
-          <label><input type="radio" name="arrangement" value="chrono"><span>By date</span></label>
-          <label><input type="radio" name="arrangement" value="colorflow"><span>By colour</span></label>
+          <label><input type="radio" name="arrangement" value="chrono"><span><svg aria-hidden="true"></svg>By date</span></label>
+          <label><input type="radio" name="arrangement" value="colorflow"><span><svg aria-hidden="true"></svg>By colour</span></label>
         </div>
       </fieldset>
-      <label class="line">Tiles per row
-        <select id="cols">
-          <option value="0">Automatic</option>
-          <option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option>
-        </select>
-      </label>
-      <div class="actions">
-        <button id="save-picture" type="button">Save the mosaic as a picture</button>
-      </div>
+      <fieldset class="numbers">
+        <legend>Tiles per row</legend>
+        <div>
+          <label><input type="radio" name="cols" value="0"><span>Auto</span></label>
+          <label><input type="radio" name="cols" value="3"><span>3</span></label>
+          <label><input type="radio" name="cols" value="4"><span>4</span></label>
+          <label><input type="radio" name="cols" value="5"><span>5</span></label>
+          <label><input type="radio" name="cols" value="6"><span>6</span></label>
+          <label><input type="radio" name="cols" value="7"><span>7</span></label>
+          <label><input type="radio" name="cols" value="8"><span>8</span></label>
+        </div>
+      </fieldset>
+
+      <button id="save-picture" class="pill" type="button"><svg aria-hidden="true"><use href="#i-save"/></svg><span>Save as picture</span></button>
+      <button id="delete" type="button">Delete this mosaic</button>
     </div>
   </section>
 
   <section id="about" class="sheet" role="dialog" aria-modal="true" aria-labelledby="about-title" hidden>
     <div class="panel">
       <div class="top">
-        <h2 id="about-title"></h2>
-        <button class="round close" type="button" aria-label="Close">&times;</button>
+        <h2 id="about-title">How it works</h2>
+        <button class="round close" type="button" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
-      <ol>
-        <li>Choose 9 to 40 photos. Each one becomes a tile in its colour.</li>
-        <li>Print the mosaic, or show it on another screen.</li>
-        <li>Tap Scan, point the phone at it and move closer to a tile. Its photo opens.</li>
+      <ol id="steps">
+        <li>
+          <div class="art" aria-hidden="true"><b class="print"></b><b class="chip-of"></b></div>
+          <div><h3>Choose photos</h3><p>9 to 40 of them. Each one turns into a tile in its colour.</p></div>
+        </li>
+        <li>
+          <div class="art" aria-hidden="true"><b class="laptop"><svg></svg></b></div>
+          <div><h3>Show the mosaic</h3><p>Print it, or open it on another screen.</p></div>
+        </li>
+        <li>
+          <div class="art" aria-hidden="true"><b class="poster"><svg></svg></b><b class="phone"></b></div>
+          <div><h3>Scan a tile</h3><p>Move your phone closer and its photo comes back.</p></div>
+        </li>
       </ol>
-      <div class="actions">
-        <button id="export" type="button">Copy the photos to a file</button>
-        <label>Open a file from another device<input id="import" type="file" accept="application/json,.json"></label>
-        <button id="clear" class="danger" type="button">Remove all photos</button>
-      </div>
-      <p class="note">Your photos stay on this device. Nothing is uploaded.</p>
+      <button id="try" class="pill" type="button"><span>See an example</span></button>
+      <p class="note">Your photos stay on this device.</p>
     </div>
   </section>
 
@@ -120,9 +158,7 @@
     <video id="cam" playsinline muted autoplay></video>
     <canvas id="overlay"></canvas>
     <p id="s-hint" class="hint" role="status"></p>
-    <button id="s-close" class="round back" type="button" aria-label="Back">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>
-    </button>
+    <button id="s-close" class="round back" type="button" aria-label="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
   </section>
 
   <section id="viewer" role="dialog" aria-modal="true" aria-label="Photo" hidden>
@@ -133,20 +169,18 @@
         <div id="caption"><p id="v-title"></p><p id="v-text"></p></div>
       </div>
     </div>
-    <button id="v-close" class="round back" type="button" aria-label="Back">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>
-    </button>
+    <button id="v-close" class="round back" type="button" aria-label="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
   </section>
 
   <div id="toast" role="status" hidden><span id="t-text"></span><button id="t-action" type="button" hidden></button></div>
 
-  <script src="pipeline.js?v=5"></script>
-  <script src="demo.js?v=5"></script>
-  <script src="library.js?v=5"></script>
-  <script src="vision.js?v=5"></script>
-  <script src="wall.js?v=5"></script>
-  <script src="viewer.js?v=5"></script>
-  <script src="scan.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="pipeline.js?v=6"></script>
+  <script src="demo.js?v=6"></script>
+  <script src="library.js?v=6"></script>
+  <script src="vision.js?v=6"></script>
+  <script src="wall.js?v=6"></script>
+  <script src="viewer.js?v=6"></script>
+  <script src="scan.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
