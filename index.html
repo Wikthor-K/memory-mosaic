@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#260d0b">
   <meta name="color-scheme" content="dark">
   <title>Memory Mosaic</title>
-  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="manifest" href="manifest.webmanifest?v=7">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preload" href="fonts/avara.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/absans.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Raise ?v= everywhere in this file with every release, or phones keep old files for a while. -->
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <svg hidden aria-hidden="true">
@@ -23,13 +23,22 @@
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 7h9.4M18.6 7H20M4 17h1.4M10.6 17H20"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol>
     <symbol id="i-photos" viewBox="0 0 24 24"><path d="M20.5 12v6a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3H13M19 2.5v7M15.5 6h7M4 18l4.7-5 3.8 3.8 2.3-2.3 4.7 4.7"/></symbol>
+    <!-- floating tiles of different sizes. Four equal squares would look like the logo of Microsoft -->
     <symbol id="i-scan" viewBox="0 0 24 24">
-      <path d="M2.3 7.5V5.3a3 3 0 0 1 3-3h2.2M16.5 2.3h2.2a3 3 0 0 1 3 3v2.2M21.7 16.5v2.2a3 3 0 0 1-3 3h-2.2M7.5 21.7H5.3a3 3 0 0 1-3-3v-2.2"/>
-      <g stroke="none"><path fill="#f39824" d="M6.7 6.7h4.8v4.8H6.7z"/><path fill="#db52b2" d="M12.5 6.7h4.8v4.8h-4.8z"/><path fill="#36a4d1" d="M6.7 12.5h4.8v4.8H6.7z"/><path fill="#5fc33b" d="M12.5 12.5h4.8v4.8h-4.8z"/></g>
+      <path d="M2.3 7V5.3a3 3 0 0 1 3-3H7M17 2.3h1.7a3 3 0 0 1 3 3V7M21.7 17v1.7a3 3 0 0 1-3 3H17M7 21.7H5.3a3 3 0 0 1-3-3V17"/>
+      <g stroke="none">
+        <rect fill="#f2701d" x="5.6" y="8.6" width="8" height="8" rx="0.5" transform="rotate(-12 9.6 12.6)"/>
+        <rect fill="#7b6cf6" x="14.6" y="6.1" width="4.6" height="4.6" rx="0.4" transform="rotate(14 16.9 8.4)"/>
+        <rect fill="#ee5ea6" x="15.3" y="15" width="3.2" height="3.2" rx="0.4" transform="rotate(24 16.9 16.6)"/>
+      </g>
     </symbol>
     <symbol id="i-create" viewBox="0 0 24 24">
-      <g stroke="none"><path fill="#f39824" d="M3 3h8.3v8.3H3z"/><path fill="#db52b2" d="M12.7 3H21v8.3h-8.3z"/><path fill="#36a4d1" d="M3 12.7h8.3V21H3z"/></g>
-      <path d="M16.9 13.3v7.2M13.3 16.9h7.2"/>
+      <g stroke="none">
+        <rect fill="#7b6cf6" x="3" y="3.5" width="10.2" height="10.2" rx="0.5" transform="rotate(-12 8.1 8.6)"/>
+        <rect fill="#f2701d" x="16.2" y="3.6" width="4.8" height="4.8" rx="0.4" transform="rotate(14 18.6 6)"/>
+        <rect fill="#ee5ea6" x="4.3" y="17.3" width="4.2" height="4.2" rx="0.4" transform="rotate(18 6.4 19.4)"/>
+      </g>
+      <path d="M17.4 13.3v8M13.4 17.3h8"/>
     </symbol>
   </svg>
 
@@ -174,13 +183,13 @@
 
   <div id="toast" role="status" hidden><span id="t-text"></span><button id="t-action" type="button" hidden></button></div>
 
-  <script src="pipeline.js?v=6"></script>
-  <script src="demo.js?v=6"></script>
-  <script src="library.js?v=6"></script>
-  <script src="vision.js?v=6"></script>
-  <script src="wall.js?v=6"></script>
-  <script src="viewer.js?v=6"></script>
-  <script src="scan.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="pipeline.js?v=7"></script>
+  <script src="demo.js?v=7"></script>
+  <script src="library.js?v=7"></script>
+  <script src="vision.js?v=7"></script>
+  <script src="wall.js?v=7"></script>
+  <script src="viewer.js?v=7"></script>
+  <script src="scan.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
